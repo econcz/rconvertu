@@ -29,7 +29,7 @@ convertu(
 mapping provided directly. If supplied without \code{json_file}, this data will
 be used in-memory for conversions without reading from disk. If both
 \code{data} and \code{json_file} are supplied, the data is written to \code{json_file}
-and the file path is returned.}
+(UTF-8, formatted as Python's \code{json.dump(..., ensure_ascii = FALSE, indent = 2)}) and the file path is returned invisibly.}
 
 \item{json_file}{character(1). Path to the classification JSON file.
 If not provided, the default bundled \code{classification.json} is used
@@ -48,14 +48,16 @@ metadata/sources). No conversion is performed.}
 
 \item{text}{character(). One or more input strings to convert. A single
 string input yields a single string output; a vector yields a character
-vector of converted results.}
+vector of converted results. Inputs are matched as NFC without outer
+whitespace.}
 }
 \value{
 If \code{info = TRUE} or \code{dump = TRUE}, returns a list of records.
 Otherwise, returns a character vector of converted values:
 \itemize{
 \item If \code{length(text) == 1}, returns a length-one character scalar.
-\item If no match is found for an input, the original value is returned.
+\item If no match is found for an input, the original value is returned
+unchanged.
 }
 }
 \description{
@@ -71,6 +73,30 @@ Behavior:
 \item Otherwise → converts \code{text} using regex-based matching and returns the
 value from the requested field \code{to}.
 }
+
+Matching works as in the Stata commands \code{pyconvertu} (1.4.2) and \code{cconv}
+(1.1.3) and the Python package pyconvertu (1.2.0):
+\itemize{
+\item every input is matched in Unicode normalization form C (NFC) and without
+leading or trailing whitespace (the characters Python's \code{str.strip()}
+removes), so decomposed accents (e.g. \code{e} followed by U+0301) and padding
+give the same result as the composed, trimmed text;
+\item the regular expressions are Perl-compatible (PCRE), case-insensitive,
+without a multiline flag and with Unicode \verb{\\w}, \verb{\\W} and \verb{\\s}
+(\verb{(*UCP)}), and the first entry whose \code{regex} matches wins;
+\item an input that matches nothing is returned unchanged (not normalized or
+trimmed), and \code{NA} stays \code{NA}.
+}
+
+The bundled classification is the ISO 3166-1 list of countries and
+territories: alpha-2 (\code{iso2}), alpha-3 (\code{iso3}) and numeric codes (\code{isoN},
+three digits as text, e.g. \code{"004"}; Kosovo has none) and short names in
+English, French, Czech, Russian and Chinese (\code{name_en}, \code{name_fr},
+\code{name_cs}, \code{name_ru}, \code{name_zh}). The regular expressions recognize the
+codes and the English and French names; the Czech, Russian and Chinese
+names are output fields (a name in these languages is matched only where
+it is spelled like the English or French one). It is the same file as the
+default dictionary of the Stata commands.
 }
 \section{Data template (list of named lists)}{
 
@@ -83,27 +109,31 @@ The classification is a top-level list with three kinds of elements:
 \item \code{name_fr} (chr): French short name (optional).
 \item \code{iso3}    (chr): alpha-3 code (example field).
 \item \code{iso2}    (chr): alpha-2 code (example field).
-\item \code{isoN}    (chr): numeric code (example field).
+\item \code{isoN}    (chr): numeric code, three digits (example field).
 }
 \item One element \code{metadata} (named list) mapping field names to their
 human-readable descriptions:
 \preformatted{
    metadata = list(
+     iso2    = "ISO 3166-1 alpha-2 code",
+     iso3    = "ISO 3166-1 alpha-3 code",
+     isoN    = "ISO 3166-1 numeric (numeric-3) code",
      name_en = "English short name",
-     name_fr = "French short name",
-     iso3    = "alpha-3 code",
-     iso2    = "alpha-2 code",
-     isoN    = "numeric"
+     name_fr = "Nom court français"
    )
    }
 \item One element \code{sources} (character vector) with references:
 \preformatted{
-   sources = c(
-     "https://www.iso.org/iso-3166-country-codes.html",
-     "https://en.wikipedia.org/wiki/List_of_alternative_country_names"
+   sources = list(
+     "[https://www.iso.org/obp/ui/#search](ISO 3166-1 Country Codes)",
+     "[https://en.wikipedia.org/wiki/List_of_alternative_country_names](Wikipedia)"
    )
    }
 }
+
+For a file that works the same in the Stata, Python, R and Julia versions,
+write word boundaries as \verb{(.*\\W)?x(\\W.*)?} rather than \verb{\\b}, and
+accented letters as \verb{\\xe9} escapes (PCRE has no \verb{\\u00e9}).
 }
 
 \examples{
@@ -112,6 +142,9 @@ cconv(to = "iso3", text = "Czech Republic")
 
 # Multiple conversions
 cconv(to = "iso3", text = c("Czech Republic", "Slovakia"))
+
+# Decomposed accents and padding are ignored; unmatched text is kept
+cconv(to = "isoN", text = c(" Re\u0301union ", "Atlantis"))
 
 # Show bundled metadata
 cconv(info = TRUE)
