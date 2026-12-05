@@ -64,8 +64,8 @@ test_that("Czech, Russian and Chinese names are output fields", {
     x <- vapply(records, `[[`, "", f)
     expect_identical(cconv(to = "iso3", text = x), x)
   }
-  x   <- vapply(records, `[[`, "", "name_cs")         # only if spelled like
-  out <- cconv(to = "iso3", text = x)                 # the en/fr name
+  x   <- vapply(records, `[[`, "", "name_cs")         # only where a pattern
+  out <- cconv(to = "iso3", text = x)                 # also matches them
   hit <- out != x
   expect_identical(sum(hit), 141L)
   expect_identical(out[hit], vapply(records, `[[`, "", "iso3")[hit])

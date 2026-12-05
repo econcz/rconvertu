@@ -9,10 +9,11 @@ Authors@R: c(
 Description: Convert text into target classifications (e.g., ISO 3166-1) using a
     JSON mapping with regular expressions. Inputs are matched in Unicode
     normalization form C without outer whitespace. Provides helpers to return
-    the full mapping and associated metadata. The bundled ISO 3166-1 mapping
-    (alpha-2, alpha-3 and numeric codes and names in English, French, Czech,
-    Russian and Chinese; English and French names and the codes are
-    recognized) is shared with the 'Stata' commands 'pyconvertu' and 'cconv'.
+    the full mapping and its metadata and to validate a classification. The
+    bundled ISO 3166-1 mapping (alpha-2, alpha-3, and numeric codes and names
+    in English, French, Czech, Russian, and Chinese; the English and French
+    names and the codes are recognized) is shared with the 'Python' package
+    'pyconvertu' and the 'Stata' commands 'pyconvertu' and 'cconv'.
 Language: en-US
 License: MIT + file LICENSE
 Encoding: UTF-8

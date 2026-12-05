@@ -3,8 +3,7 @@
 \name{cconv}
 \alias{cconv}
 \alias{convertu}
-\title{Convert text into target classifications (e.g., ISO 3166-1) using a JSON
-mapping with regular expressions.}
+\title{From/to classification converter}
 \usage{
 cconv(
   data = NULL,
@@ -25,131 +24,434 @@ convertu(
 )
 }
 \arguments{
-\item{data}{list of named lists (optional). A complete classification
-mapping provided directly. If supplied without \code{json_file}, this data will
-be used in-memory for conversions without reading from disk. If both
-\code{data} and \code{json_file} are supplied, the data is written to \code{json_file}
-(UTF-8, formatted as Python's \code{json.dump(..., ensure_ascii = FALSE, indent = 2)}) and the file path is returned invisibly.}
+\item{data}{list or \code{NULL}, default = \code{NULL}.
+A classification supplied directly, in the layout of a classification
+file (an unnamed list of records, one \code{metadata} entry, and one
+\code{sources} entry; see \emph{The classification format}) or as a
+named list with the elements \code{records}, \code{metadata}, and
+\code{sources}, which is converted to the layout of a file (a single
+string or a character vector in \code{sources} becomes an unnamed
+list). It is checked with the rules and messages of
+\code{\link{check_classification}}: a record of the named list cannot
+have a \code{metadata} or \code{sources} key, and elements that are not
+named lists (e.g., a string, a number, or \code{NULL}) are ignored.
+Without \code{json_file}, it is used for the conversion; with
+\code{json_file}, it is written to that file in the layout of a file,
+without the elements that are not named lists, and the file name is
+returned invisibly. Complex numbers and \code{NaN}, \code{Inf}, and
+\code{-Inf}, which are not JSON, cannot be written (\code{NA} is
+written as \code{null}).}
 
-\item{json_file}{character(1). Path to the classification JSON file.
-If not provided, the default bundled \code{classification.json} is used
-(resolved via \code{system.file("extdata", "classification.json", package="rconvertu")}). When \code{data} is not supplied, this file is loaded
-and used as the source mapping. When \code{data} is supplied along with
-\code{json_file}, the data is written to \code{json_file}.}
+\item{json_file}{character scalar or \code{NULL}, default = \code{NULL}.
+Path of a classification JSON file (a leading \code{~} is the home
+folder); the bundled \code{classification.json} if \code{NULL}. Read
+when \code{data} is not supplied (a file that contains \code{NaN},
+\code{Infinity}, or \code{-Infinity}, which are not JSON, is refused);
+written when it is.}
 
-\item{info}{logical(1). If \code{TRUE}, return only metadata/sources entries.
-No conversion is performed.}
+\item{info}{logical scalar, default = \code{FALSE}.
+If \code{TRUE}, return the \code{metadata} and \code{sources} entries.
+No conversion. \code{TRUE}, \code{FALSE}, \code{1}, or \code{0}.}
 
-\item{dump}{logical(1). If \code{TRUE}, return the full mapping (filtered of
-metadata/sources). No conversion is performed.}
+\item{dump}{logical scalar, default = \code{FALSE}.
+If \code{TRUE}, return the records (without the \code{metadata} and
+\code{sources} entries). No conversion. \code{TRUE}, \code{FALSE},
+\code{1}, or \code{0}.}
 
-\item{to}{character(1). Target field name to return from matched records
-(e.g., \code{"iso3"}).}
+\item{to}{character scalar.
+The field to return from the matched record, e.g., \code{"iso3"}; a
+non-empty string, required unless \code{info} or \code{dump} is
+\code{TRUE} or \code{data} is written to \code{json_file}. Records
+without this field are skipped; if no record has it, the text is
+returned unchanged.}
 
-\item{text}{character(). One or more input strings to convert. A single
-string input yields a single string output; a vector yields a character
-vector of converted results. Inputs are matched as NFC without outer
-whitespace.}
+\item{text}{character vector or a list of character scalars,
+default = \code{character()}.
+The text to convert. The result has the same length; \code{NULL} or an
+empty vector gives \code{character(0)}. A missing value (\code{NA}, or
+\code{NULL} in a list, as \code{jsonlite} reads a JSON \code{null}) is
+kept as \code{NA} at its position.}
 }
 \value{
-If \code{info = TRUE} or \code{dump = TRUE}, returns a list of records.
-Otherwise, returns a character vector of converted values:
 \itemize{
-\item If \code{length(text) == 1}, returns a length-one character scalar.
-\item If no match is found for an input, the original value is returned
-unchanged.
+  \item With \code{info = TRUE} or \code{dump = TRUE}: a list of named
+    lists, the \code{metadata} and \code{sources} entries or the records,
+    as \code{jsonlite::read_json(..., simplifyVector = FALSE)} reads them,
+    except that a key repeated in a record keeps its last value and an
+    integer of 16 or more digits (a double cannot hold every integer
+    beyond 2^53) is kept exactly, as text of class \code{"json"}
+    (\pkg{jsonlite}'s class for JSON text). With \code{data}, they are
+    the entries of \code{data} in the layout of a file, with
+    \code{sources} as an unnamed list, as read from a file (e.g.,
+    \code{list("src")} for \code{sources = "src"}).
+  \item With \code{data} and \code{json_file}: the file name, invisibly.
+  \item Otherwise: a character vector of the length of \code{text}. Each
+    element is the value of the field \code{to} of the first matching
+    record as text, or the input itself if no record matches or the value
+    is \code{null} (\code{NA} for a missing input). A string is returned
+    as is, a JSON number with the fewest significant digits that read
+    back to it (\code{203} gives \code{"203"}, \code{1.2345678901234567}
+    gives \code{"1.2345678901234567"}, and \code{9007199254740993}, beyond
+    2^53, gives \code{"9007199254740993"}), and any other value with
+    \code{as.character()} (\code{true} gives \code{"TRUE"}). An integer of
+    16 or more digits is returned as its digits.
 }
+Invalid arguments and unusable files signal a \code{convertuError} (see
+\emph{Warnings and troubleshooting}).
 }
 \description{
-Pure-R implementation of the \strong{convertu} API.
-Converts text into a target classification using a JSON mapping, or
-returns mapping/metadata (\code{info} / \code{dump} modes).
+Converts text into a target classification with a JSON mapping of regular
+expressions: e.g., country names in English or French and ISO 3166-1
+alpha-2, alpha-3, or numeric codes into any of these or into the names in
+Czech, Russian, or Chinese. \code{cconv()} can also return the metadata
+and the records of a classification and write a classification of your
+own to a JSON file. \code{convertu()} is an alias of \code{cconv()}.
+
+Every input is matched in Unicode normalization form C (NFC) and without
+leading or trailing whitespace; the first record whose regular expression
+matches wins, and an input that matches nothing is returned unchanged.
 }
 \details{
-Behavior:
-\itemize{
-\item \code{info = TRUE} → returns only metadata and sources entries (no conversion).
-\item \code{dump = TRUE} → returns the full classification (no metadata/sources).
-\item Otherwise → converts \code{text} using regex-based matching and returns the
-value from the requested field \code{to}.
-}
-
-Matching works as in the Stata commands \code{pyconvertu} (1.4.2) and \code{cconv}
-(1.1.3) and the Python package pyconvertu (1.2.0):
-\itemize{
-\item every input is matched in Unicode normalization form C (NFC) and without
-leading or trailing whitespace (the characters Python's \code{str.strip()}
-removes), so decomposed accents (e.g. \code{e} followed by U+0301) and padding
-give the same result as the composed, trimmed text;
-\item the regular expressions are Perl-compatible (PCRE), case-insensitive,
-without a multiline flag and with Unicode \verb{\\w}, \verb{\\W} and \verb{\\s}
-(\verb{(*UCP)}), and the first entry whose \code{regex} matches wins;
-\item an input that matches nothing is returned unchanged (not normalized or
-trimmed), and \code{NA} stays \code{NA}.
-}
-
-The bundled classification is the ISO 3166-1 list of countries and
-territories: alpha-2 (\code{iso2}), alpha-3 (\code{iso3}) and numeric codes (\code{isoN},
-three digits as text, e.g. \code{"004"}; Kosovo has none) and short names in
-English, French, Czech, Russian and Chinese (\code{name_en}, \code{name_fr},
-\code{name_cs}, \code{name_ru}, \code{name_zh}). The regular expressions recognize the
-codes and the English and French names; the Czech, Russian and Chinese
-names are output fields (a name in these languages is matched only where
-it is spelled like the English or French one). It is the same file as the
-default dictionary of the Stata commands.
-}
-\section{Data template (list of named lists)}{
-
-The classification is a top-level list with three kinds of elements:
+\code{cconv()} converts each input string in four steps:
 \enumerate{
-\item Many record elements (unnamed or named) with fields:
-\itemize{
-\item \code{regex}   (chr): pattern matching the input text.
-\item \code{name_en} (chr): English short name.
-\item \code{name_fr} (chr): French short name (optional).
-\item \code{iso3}    (chr): alpha-3 code (example field).
-\item \code{iso2}    (chr): alpha-2 code (example field).
-\item \code{isoN}    (chr): numeric code, three digits (example field).
-}
-\item One element \code{metadata} (named list) mapping field names to their
-human-readable descriptions:
-\preformatted{
-   metadata = list(
-     iso2    = "ISO 3166-1 alpha-2 code",
-     iso3    = "ISO 3166-1 alpha-3 code",
-     isoN    = "ISO 3166-1 numeric (numeric-3) code",
-     name_en = "English short name",
-     name_fr = "Nom court français"
-   )
-   }
-\item One element \code{sources} (character vector) with references:
-\preformatted{
-   sources = list(
-     "[https://www.iso.org/obp/ui/#search](ISO 3166-1 Country Codes)",
-     "[https://en.wikipedia.org/wiki/List_of_alternative_country_names](Wikipedia)"
-   )
-   }
+  \item \strong{Clean copy.} The input is put into Unicode normalization
+    form C (NFC) and stripped of leading and trailing whitespace: the
+    characters Python's \code{str.strip()} removes (U+0009–U+000D,
+    U+001C–U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028,
+    U+2029, U+202F, U+205F, and U+3000). Decomposed accents (\code{e}
+    followed by U+0301) and padding therefore give the same result as the
+    composed, trimmed text.
+  \item \strong{Patterns.} Every record with a non-empty \code{regex} and
+    the field \code{to} is checked once: Python's named characters
+    \code{\\N{NAME}} are translated to \code{\\x{HHHH}}, and a pattern
+    that PCRE cannot compile (or with a name it does not know) is
+    skipped, as are a \code{null} or \code{NA} pattern and elements that
+    are not named lists. The others are matched by
+    \code{grepl(perl = TRUE, ignore.case = TRUE)} with the prefix
+    \code{(*UCP)}, which gives \code{\\w}, \code{\\W}, and \code{\\s}
+    their Unicode meaning (with the character classes and case folds of
+    the installed PCRE, which are not identical to Python's), and without
+    a multiline flag, so \code{^} and \code{$} anchor the whole input.
+  \item \strong{First match wins.} The records are tried in the order of
+    the classification; the value of the field \code{to} of the first
+    record whose pattern matches (a zero-width match counts) is returned
+    as text (the input itself if that value is \code{null}). An input
+    that PCRE cannot finish matching against a pattern (\emph{match limit
+    exceeded}) is treated as not matching it, with one warning per call
+    (see \emph{Warnings and troubleshooting}).
+  \item \strong{Unmatched input.} An input that matches nothing is
+    returned unchanged, not normalized or trimmed. \code{NA} stays
+    \code{NA}, and an input that is not valid UTF-8 is never matched.
 }
 
-For a file that works the same in the Stata, Python, R and Julia versions,
-write word boundaries as \verb{(.*\\W)?x(\\W.*)?} rather than \verb{\\b}, and
-accented letters as \verb{\\xe9} escapes (PCRE has no \verb{\\u00e9}).
+Three properties matter most in practice:
+\itemize{
+  \item \strong{The order of the records matters.} The first matching
+    record wins, so a broad pattern placed early takes the inputs of the
+    records after it. In the bundled classification, every code and
+    English or French name matches exactly one record, also decomposed
+    and padded.
+  \item \strong{Unmatched text passes through.} The output can mix
+    converted values and unconverted inputs; compare it with the values
+    of the field (e.g., from \code{dump = TRUE}) to find the inputs that
+    were not converted.
+  \item \strong{The patterns are Python \code{re} patterns} in every
+    version: rconvertu and ConvertU.jl run them with PCRE, Stata's
+    \code{cconv} with ICU, and mconvertu after a translation. A
+    classification meant for all versions should use the portable subset
+    described in the section \emph{The classification format}.
+}
+
+\strong{The bundled classification}, \code{system.file("extdata",
+"classification.json", package = "rconvertu")}, is the ISO 3166-1 list of
+countries and territories (250 records), the same file as the default
+classification of the Python, Julia, MATLAB, and Stata versions. Its
+fields are:
+\itemize{
+  \item \code{iso2}, \code{iso3}: alpha-2 and alpha-3 codes, e.g.,
+    \code{"AF"} and \code{"AFG"} (recognized as input);
+  \item \code{isoN}: numeric code, three digits as text, e.g.,
+    \code{"004"}, empty for Kosovo (recognized as input);
+  \item \code{name_en}, \code{name_fr}: English and French short names,
+    e.g., \code{"Afghanistan"} and \code{"Afghanistan (l')"} (recognized
+    as input);
+  \item \code{name_cs}: Czech short name, e.g., \code{"Afghánistán"}
+    (recognized only where a pattern also matches the Czech spelling);
+  \item \code{name_ru}, \code{name_zh}: Russian and Chinese short names
+    (output only). For example, \code{cconv(to = "name_zh", text = "AF")}
+    returns the Chinese name of Afghanistan\ifelse{latex}{.}{, \code{"阿富汗"}.}
+}
+The regular expressions take the English and French names (with common
+variants such as \emph{Ivory Coast}, \emph{Burma}, or \emph{Holland}) and
+the three codes. The Czech, Russian, and Chinese names are output fields:
+a Russian or Chinese name is returned unchanged, and a Czech name is
+matched only where a pattern also matches its spelling (141 of 250, each
+to its own record, e.g., \emph{Japonsko} through the pattern for
+\emph{Japon}). The metadata describe the fields, and the seven sources are
+returned by \code{info = TRUE}.
+
+Version 1.2.0 of \pkg{rconvertu} corresponds to version 1.2.0 of the
+Python package \pkg{pyconvertu}, version 1.0.0 of the Julia package
+\pkg{ConvertU.jl}, version 1.0.0 of the MATLAB package \pkg{mconvertu},
+and Stata's \code{pyconvertu} 1.4.2 and \code{cconv} 1.1.3: all six share
+the bundled classification and give the same results on its codes and
+English and French names.
+}
+\section{The classification format}{
+
+A classification is a JSON array of records, each with a \code{regex}
+and any other fields, followed by one \code{metadata} object
+(descriptions of the fields) and one \code{sources} array. In R, it is a
+list of named lists, as \code{jsonlite::read_json(..., simplifyVector =
+FALSE)} reads such a file (a JSON object is a named list, an array an
+unnamed list; \code{sources} may also be a character vector or a single
+string):
+\preformatted{
+list(
+  list(regex = "^(.*afgh.*|\\\\s*AFG\\\\s*|\\\\s*AF\\\\s*|\\\\s*004\\\\s*)$",
+       iso2 = "AF", iso3 = "AFG", isoN = "004",
+       name_en = "Afghanistan", name_fr = "Afghanistan (l')"),
+  list(metadata = list(iso3    = "ISO 3166-1 alpha-3 code",
+                       name_en = "English short name")),
+  list(sources  = list("[https://www.iso.org/obp/ui/#search](ISO 3166-1)"))
+)
+}
+\itemize{
+  \item \strong{Records.} Only \code{regex} has a meaning; the other
+    fields are the classifications to convert into. A record without the
+    field \code{to} is skipped for that conversion.
+  \item \strong{Metadata and sources.} Exactly one of each;
+    \code{\link{check_classification}} checks the structure. As
+    \code{data}, a named list with the elements \code{records},
+    \code{metadata}, and \code{sources} is accepted too; its records
+    cannot have a \code{metadata} or \code{sources} key, which would
+    make them such entries in the layout of a file.
+  \item \strong{Portable patterns.} For a file that works as alike as
+    possible in all versions, write word boundaries as
+    \code{(.*\\W)?x(\\W.*)?} rather than \code{\\b}, and accented letters
+    as \code{\\xe9} escapes rather than \code{\\u00e9} (PCRE has no
+    \code{\\u}) or a literal \code{é}, as in the bundled file; a named
+    character such as \code{\\N{LATIN SMALL LETTER E WITH ACUTE}} works
+    in every version for Latin, Greek, and Cyrillic letters and for
+    punctuation, currency, and letterlike symbols. Even this subset leaves
+    differences: the engines disagree on whether some characters are word
+    characters (\code{\\w}), e.g., a lone combining accent (U+0301) or
+    \code{²}, and on special case folds (ICU matches \code{ß} with
+    \code{ss}), so test unusual input in each version you use.
+}
+A classification file must be UTF-8; \code{NaN} and \code{Infinity},
+which are not JSON, are refused when reading and writing; and a key
+repeated in a record keeps its last value, as in the other versions.
+\code{cconv(data = ..., json_file = ...)} writes the file as Python's
+\code{json.dump(..., ensure_ascii=False, indent=2)} does (UTF-8, no
+final newline, \code{NULL} and \code{NA} as \code{null}, \code{sources}
+always an array, and \code{/} not escaped), without the elements that
+are not named lists, so the bundled file is reproduced byte for byte, and
+the file can be read by every version. The writer escapes quotes and
+backslashes itself, so a regular expression needs no extra escaping. A
+double is written with the fewest significant digits (15, 16, or 17) that
+read back to it, negative zero as \code{-0.0}, and an integer of 16 or
+more digits read from a file as it was (e.g., \code{9007199254740993},
+beyond 2^53); the spelling of a number can differ from Python's (e.g., R
+reads \code{1.0} as \code{1} and writes it so). The text is complete
+before anything is written, so a value that cannot be written (e.g., an
+environment, a complex number, or \code{NaN}, \code{Inf}, or \code{-Inf})
+signals an error first. The text then goes to a new temporary file in the
+folder of the destination (\code{.<name>.<random>.tmp}), which is renamed
+over the destination once it is complete: a symbolic link is written
+through (the file it points to is replaced, and the link stays a link;
+links are followed one at a time by their text, up to 40, without
+resolving \code{..} first), a destination that ends in \code{/} or an
+existing file that you cannot write (e.g., a read-only file) is refused,
+and the new file keeps the permission bits of the file it replaces (not
+its owner or other attributes). Any error or warning while writing (e.g.,
+a full disk) signals an error, and the destination is left as it was (or
+is not created), with no temporary file left. The folder must therefore
+be writable. Only a device is written directly, without a temporary
+file: an existing file in a folder whose real path is under \code{/dev}
+or \code{/proc}, where links are no longer followed, e.g.,
+\code{/dev/null}, \code{/dev/stdout} (also when it is redirected to a
+file or a pipe), \code{/proc/self/fd/1}, or a link to one of them (on
+Linux, also an ordinary file there, e.g., in \code{/dev/shm}). Any other
+path, even one spelled \code{/dev/../...}, goes through the temporary
+file (so does a named pipe elsewhere, which R cannot tell from a file),
+and a destination that does not exist is never written directly.
+}
+
+\section{Warnings and troubleshooting}{
+
+An input that matches nothing is not an error and is returned unchanged,
+and a record whose \code{regex} does not compile is skipped without
+notice. \pkg{rconvertu} issues one warning of its own, at most once per
+call:
+\itemize{
+  \item \strong{PCRE could not finish matching <n> input(s) against a
+    pattern (match limit exceeded); they were treated as not matching
+    it.} PCRE gave up on <n> inputs before it could tell whether a
+    pattern matches them, typically a long input and a pattern with
+    nested repetition (e.g., \code{strrep("a", 8000)} against the
+    pattern of American Samoa in the bundled classification); the call
+    goes on, and such an input can still match a later record or is
+    returned unchanged. Shorten the input or simplify the pattern. PCRE's
+    own warnings (\emph{PCRE error ... for element ...}) are not shown.
+}
+Invalid inputs and unusable files signal a condition of class
+\code{c("convertuError", "error", "condition")}, without a call (see
+\code{\link{convertuError}}); catch it with
+\code{tryCatch(..., convertuError = function(e) ...)}. Each item gives
+the message and its cause and remedy.
+\itemize{
+  \item \strong{`data` must be a list / a named list `data` needs the
+    elements `records`, `metadata`, and `sources`}. \code{data} is not a
+    list (e.g., a string), or it is a named list without one of the three
+    elements.
+  \item \strong{exactly one `metadata` / exactly one `sources`}.
+    \code{data} lacks the \code{metadata} or \code{sources} entry or has
+    two of them.
+  \item \strong{`metadata` must be a non-empty named list / `sources`
+    must be a non-empty character vector}. An empty or mistyped entry,
+    e.g., a JSON array as \code{metadata}, a JSON object as
+    \code{sources}, or a source that is not a string.
+  \item \strong{need at least one record / at least one record needs
+    non-empty `regex`}. \code{data} has no records, or no record has a
+    pattern.
+  \item \strong{a record cannot have a `metadata` or `sources` key}. A
+    record of a named list \code{data} has a \code{metadata} or
+    \code{sources} key, which would make it a \code{metadata} or
+    \code{sources} entry in the layout of a file; rename the field.
+  \item \strong{Classification file not found: ...}. \code{json_file}
+    does not exist or is a folder (the path is shown after the expansion
+    of \code{~}).
+  \item \strong{Unable to read ...: ...}. \code{json_file} exists but
+    cannot be read (the message of the system follows, e.g.,
+    \emph{Permission denied}).
+  \item \strong{Invalid JSON in ...: ...}. \code{json_file} is not valid
+    JSON, e.g., an empty or truncated file or a file that contains
+    \code{NaN}, \code{Infinity}, or \code{-Infinity} (the message of
+    \pkg{jsonlite} follows), or is not valid UTF-8 (\emph{Invalid JSON in
+    ...: not valid UTF-8}, e.g., a file saved in Latin-1; save it as
+    UTF-8).
+  \item \strong{Invalid JSON in ...: R strings cannot hold NUL
+    (\\u0000)}. A string of the file (a key or a value) holds the
+    character NUL, escaped as \code{\\u0000} or as a raw byte; R strings
+    cannot hold it, so the file cannot be read in R (an R-specific limit;
+    the other versions read it).
+  \item \strong{Mapping JSON must be a list of objects}. The file holds a
+    JSON object or a single value (a string, a number, \code{true},
+    \code{false}, or \code{null}) instead of an array.
+  \item \strong{Unable to write to ...: ...}. With \code{data}, the file
+    \code{json_file} cannot be written, e.g., its folder does not exist
+    or is not writable, the file is read-only (\emph{Permission denied}),
+    the path ends in \code{/} (\emph{Not a directory}), it is reached
+    through more than 40 symbolic links (\emph{Too many levels of
+    symbolic links}), or the disk is full (R's \emph{problem writing to
+    connection}), or a value cannot be written as JSON, e.g., an
+    environment, a string that is not valid UTF-8 (\emph{a string is not
+    valid UTF-8}), a complex number (\emph{complex numbers are not valid
+    JSON}), or \code{NaN}, \code{Inf}, or \code{-Inf} (\emph{NaN and
+    Infinity are not valid JSON}; \code{NA} is written as \code{null});
+    an existing file is then left unchanged, and no temporary file is
+    left (a device, i.e., an existing file in a folder under
+    \code{/dev} or \code{/proc}, e.g., \code{/dev/null} or
+    \code{/dev/stdout}, is written directly).
+  \item \strong{`info` must be TRUE or FALSE / `dump` must be TRUE or
+    FALSE}. A flag that is not a single \code{TRUE}, \code{FALSE},
+    \code{1}, or \code{0}, e.g., \code{NA} or \code{"yes"}.
+  \item \strong{`to` must be a non-empty string}. \code{to} is missing,
+    empty, \code{NA}, not a string, or longer than one string.
+  \item \strong{`text` must be a character vector or a list of strings}.
+    \code{text} is of another type, e.g., a number or a factor, or a list
+    with an element that is not a single string or a missing value.
+}
+}
+
+\section{Limitations}{
+
+\itemize{
+  \item \strong{Patterns, not a dictionary.} The conversion is as good as
+    the regular expressions: a misspelling or a variant they do not cover
+    is returned unchanged, and an ambiguous name goes to the record that
+    takes it (\emph{Korea} gives \code{KOR}, \emph{Congo} gives
+    \code{COG}). There is no fuzzy matching and no transliteration
+    (\emph{Chekhiya} is returned unchanged).
+  \item \strong{Current countries only.} The bundled classification is
+    the current ISO 3166-1 list. Names of former countries are returned
+    unchanged (\emph{Czechoslovakia}, \emph{Yugoslavia}, \emph{USSR}) or
+    matched to a current country where a pattern takes them (\emph{East
+    Germany} gives \code{DEU}); check historical data before converting
+    it.
+  \item \strong{Output-only names.} Czech, Russian, and Chinese names are
+    not recognized as input, except Czech names that a pattern also
+    matches.
+  \item \strong{Normalization.} Only NFC and outer whitespace are
+    normalized; inner whitespace, punctuation, and compatibility forms
+    (e.g., full-width letters) are left to the patterns.
+  \item \strong{Regular-expression dialects.} The same pattern can behave
+    differently in Python's \code{re}, PCRE (R, Julia), ICU (Stata's
+    \code{cconv}), and MATLAB's \code{regexp}, e.g., \code{\\b},
+    \code{\\u} escapes, word characters, or special case folds; the
+    portable subset of \emph{The classification format} avoids most of
+    these differences.
+  \item \strong{R strings.} A classification file whose strings hold NUL
+    cannot be read in R (see \emph{Warnings and troubleshooting}).
+}
 }
 
 \examples{
-# Single conversion
-cconv(to = "iso3", text = "Czech Republic")
+# names and codes to ISO 3166-1 codes
+text    <- c("Czechia", "Slovaquie", "DE", "004", "Kosovo", "Atlantis")
+print(cconv(to = "iso3",    text = text))
+print(cconv(to = "isoN",    text = text))
+print(cconv(to = "name_en", text = text))
 
-# Multiple conversions
-cconv(to = "iso3", text = c("Czech Republic", "Slovakia"))
+# Czech, Russian, and Chinese names are output fields
+text    <- c("Germany", "Chine", "United States of America")
+print(cconv(to = "name_cs", text = text))
+print(cconv(to = "name_ru", text = text))
+print(cconv(to = "name_zh", text = text))
+# Czech, Russian, and Chinese names as input (in Unicode escapes)
+cs      <- "N\u011bmecko"
+ru      <- "\u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
+zh      <- "\u5fb7\u56fd"
+print(cconv(to = "iso3", text = c(cs, ru, zh, "Japonsko")))
 
-# Decomposed accents and padding are ignored; unmatched text is kept
-cconv(to = "isoN", text = c(" Re\u0301union ", "Atlantis"))
+# accents, padding, and unmatched text: a decomposed accent with padding
+# (e + U+0301, a tab), composed and unaccented spellings, upper case, an
+# unknown name, and an empty string
+text    <- c("  Re\u0301union\t", "C\u00f4te d'Ivoire", "Cote d'Ivoire",
+             "C\u00d4TE D'IVOIRE", "Atlantis", "")
+print(cconv(to = "iso3", text = text))
+print(cconv(to = "iso3", text = " Atlantis "))
 
-# Show bundled metadata
-cconv(info = TRUE)
+# metadata and records
+info    <- cconv(info = TRUE)
+print(names(info[[1]]$metadata))            # the described fields
+print(length(info[[2]]$sources))            # the number of sources
+records <- cconv(dump = TRUE)
+print(length(records))
 
-# Dump classification mapping only
-cconv(dump = TRUE)
+# a classification of your own
+regions <- list(
+  list(regex = "^(.*czech.*|\\\\s*CZE?\\\\s*)$", iso3 = "CZE",
+       region = "Europe"),
+  list(regex = "^(.*afgh.*|\\\\s*AFG?\\\\s*)$",  iso3 = "AFG",
+       region = "Asia"),
+  list(metadata = list(iso3   = "ISO 3166-1 alpha-3 code",
+                       region = "Continent")),
+  list(sources  = list(
+    "[https://unstats.un.org/unsd/methodology/m49/](UN M49)"))
+)
+print(cconv(data = regions, to = "region",
+            text = c("Czechia", "AF", "Atlantis")))
 
+# writing and reading a classification file
+f       <- file.path(tempdir(), "regions.json")
+cconv(data = regions, json_file = f)
+print(cconv(json_file = f, to = "region", text = c("CZE", "Afghanistan")))
+unlink(f)
+
+}
+\seealso{
+\code{\link{check_classification}},
+  \code{\link{convertuError}}, \code{\link[jsonlite]{read_json}}
 }

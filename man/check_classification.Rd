@@ -2,24 +2,118 @@
 % Please edit documentation in R/validate.R
 \name{check_classification}
 \alias{check_classification}
-\title{Validate a classification list.}
+\title{Validate a classification}
 \usage{
 check_classification(x)
 }
 \arguments{
-\item{x}{list. The classification object loaded via
-\code{jsonlite::fromJSON(..., simplifyVector = FALSE)}.}
+\item{x}{list.
+The classification to validate, in the file layout or the named layout.}
 }
 \value{
-Logical, \code{TRUE} if valid, otherwise an error is raised.
+\code{TRUE} if the classification is valid; otherwise a
+  \code{convertuError} is signaled.
 }
 \description{
-Ensures the provided JSON-based classification data follows the expected
-structure and contains valid fields.
+Checks the structure of a classification, e.g., one read with
+\code{jsonlite::read_json(..., simplifyVector = FALSE)}, as
+\code{check_classification()} does in pyconvertu, ConvertU.jl, and
+mconvertu. It returns \code{TRUE} or signals a \code{convertuError}.
+\code{\link{cconv}} checks its argument \code{data} with the same rules
+and messages.
 }
-\examples{
-path <- system.file("extdata", "classification.json", package = "rconvertu")
-cls <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-check_classification(cls)
+\details{
+Two shapes are accepted:
+\itemize{
+  \item \strong{The file layout.} An unnamed list (a JSON array) of
+    records with one \code{metadata} entry and one \code{sources} entry,
+    as in the bundled \code{classification.json}; an element with a
+    \code{metadata} or \code{sources} key is that entry.
+  \item \strong{The named layout.} A named list (a JSON object) with the
+    elements \code{records}, \code{metadata}, and \code{sources}; a
+    record cannot have a \code{metadata} or \code{sources} key, which
+    would make it such an entry in the file layout.
+}
+\code{metadata} must be a non-empty named list (a JSON object),
+\code{sources} a non-empty character vector or unnamed list of strings (a
+JSON array of strings; a single string is accepted), \code{records} a
+non-empty unnamed list, and at least one record must have a non-empty
+\code{regex}; no other keys are enforced. Keys are matched exactly (a key
+such as \code{regex_old} is not \code{regex}), and a key repeated in a
+record or in the \code{metadata} or \code{sources} entry keeps its last
+value, as in the other versions. Elements that are not named lists (e.g.,
+a string, a number, \code{NULL}, or an unnamed list), in either layout, do
+not fail the check; \code{cconv()} ignores them and leaves them out of a
+written file.
 
+This is a structural check. It does not prove that every pattern
+compiles, that each record is reachable, that matches are unique, or that
+all field values can be written to a file (e.g., \code{NaN} and
+\code{Inf} cannot); \code{cconv(json_file = ...)} does not apply it to a
+file it reads. Neither a successful check nor a conversion establishes a
+unique identification.
+}
+\section{Errors}{
+
+An invalid classification signals a condition of class
+\code{c("convertuError", "error", "condition")} (see
+\code{\link{convertuError}}) at the first failed check, in this order;
+each item gives the message and its cause. The messages say
+\code{`data`}, the name of the argument of \code{cconv()}.
+\enumerate{
+  \item \strong{`data` must be a list}. \code{x} is not a list, e.g., a
+    string.
+  \item \strong{a named list `data` needs the elements `records`,
+    `metadata`, and `sources`}. \code{x} is a named list (a JSON object)
+    without one of the three elements.
+  \item \strong{exactly one `metadata` / exactly one `sources`}. The file
+    layout has no \code{metadata} or \code{sources} entry or several of
+    them (likewise the named layout with two elements of that name).
+  \item \strong{`metadata` must be a non-empty named list}.
+    \code{metadata} is empty or not a named list, e.g., a JSON array.
+  \item \strong{`sources` must be a non-empty character vector}.
+    \code{sources} is empty, contains \code{NA} or a value that is not a
+    string, or is a named list (a JSON object).
+  \item \strong{need at least one record}. There are no records, or
+    \code{records} is not an unnamed list.
+  \item \strong{a record cannot have a `metadata` or `sources` key}. A
+    record of the named layout has a \code{metadata} or \code{sources}
+    key, which would make it a \code{metadata} or \code{sources} entry
+    in the file layout.
+  \item \strong{at least one record needs non-empty `regex`}. No record
+    has a pattern (a string that is not empty or \code{NA}).
+}
+}
+
+\examples{
+# the bundled classification
+path    <- system.file("extdata", "classification.json",
+                       package = "rconvertu")
+print(check_classification(jsonlite::read_json(path,
+                                               simplifyVector = FALSE)))
+
+# a classification of your own: the file layout and the named layout
+regions <- list(
+  list(regex = "^(.*czech.*|\\\\s*CZE?\\\\s*)$", iso3 = "CZE",
+       region = "Europe"),
+  list(regex = "^(.*afgh.*|\\\\s*AFG?\\\\s*)$",  iso3 = "AFG",
+       region = "Asia"),
+  list(metadata = list(iso3   = "ISO 3166-1 alpha-3 code",
+                       region = "Continent")),
+  list(sources  = list(
+    "[https://unstats.un.org/unsd/methodology/m49/](UN M49)"))
+)
+print(check_classification(regions))
+print(check_classification(list(records  = regions[1:2],
+                                metadata = regions[[3]]$metadata,
+                                sources  = regions[[4]]$sources)))
+
+# an invalid classification: no metadata
+e       <- tryCatch(check_classification(regions[-3]),
+                    convertuError = function(e) e)
+writeLines(conditionMessage(e))
+
+}
+\seealso{
+\code{\link{cconv}}, \code{\link{convertuError}}
 }

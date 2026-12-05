@@ -1,61 +1,655 @@
-.validate.data <- function(obj) {
-  # Top-level must be a list/array
-  if (!is.list(obj)) {
-    stop("`data` must be a list/array", call. = FALSE)
+#' From/to classification converter
+#'
+#' @description
+#' Converts text into a target classification with a JSON mapping of regular
+#' expressions: e.g., country names in English or French and ISO 3166-1
+#' alpha-2, alpha-3, or numeric codes into any of these or into the names in
+#' Czech, Russian, or Chinese. \code{cconv()} can also return the metadata
+#' and the records of a classification and write a classification of your
+#' own to a JSON file. \code{convertu()} is an alias of \code{cconv()}.
+#'
+#' Every input is matched in Unicode normalization form C (NFC) and without
+#' leading or trailing whitespace; the first record whose regular expression
+#' matches wins, and an input that matches nothing is returned unchanged.
+#'
+#' @details
+#' \code{cconv()} converts each input string in four steps:
+#' \enumerate{
+#'   \item \strong{Clean copy.} The input is put into Unicode normalization
+#'     form C (NFC) and stripped of leading and trailing whitespace: the
+#'     characters Python's \code{str.strip()} removes (U+0009–U+000D,
+#'     U+001C–U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028,
+#'     U+2029, U+202F, U+205F, and U+3000). Decomposed accents (\code{e}
+#'     followed by U+0301) and padding therefore give the same result as the
+#'     composed, trimmed text.
+#'   \item \strong{Patterns.} Every record with a non-empty \code{regex} and
+#'     the field \code{to} is checked once: Python's named characters
+#'     \code{\\N{NAME}} are translated to \code{\\x{HHHH}}, and a pattern
+#'     that PCRE cannot compile (or with a name it does not know) is
+#'     skipped, as are a \code{null} or \code{NA} pattern and elements that
+#'     are not named lists. The others are matched by
+#'     \code{grepl(perl = TRUE, ignore.case = TRUE)} with the prefix
+#'     \code{(*UCP)}, which gives \code{\\w}, \code{\\W}, and \code{\\s}
+#'     their Unicode meaning (with the character classes and case folds of
+#'     the installed PCRE, which are not identical to Python's), and without
+#'     a multiline flag, so \code{^} and \code{$} anchor the whole input.
+#'   \item \strong{First match wins.} The records are tried in the order of
+#'     the classification; the value of the field \code{to} of the first
+#'     record whose pattern matches (a zero-width match counts) is returned
+#'     as text (the input itself if that value is \code{null}). An input
+#'     that PCRE cannot finish matching against a pattern (\emph{match limit
+#'     exceeded}) is treated as not matching it, with one warning per call
+#'     (see \emph{Warnings and troubleshooting}).
+#'   \item \strong{Unmatched input.} An input that matches nothing is
+#'     returned unchanged, not normalized or trimmed. \code{NA} stays
+#'     \code{NA}, and an input that is not valid UTF-8 is never matched.
+#' }
+#'
+#' Three properties matter most in practice:
+#' \itemize{
+#'   \item \strong{The order of the records matters.} The first matching
+#'     record wins, so a broad pattern placed early takes the inputs of the
+#'     records after it. In the bundled classification, every code and
+#'     English or French name matches exactly one record, also decomposed
+#'     and padded.
+#'   \item \strong{Unmatched text passes through.} The output can mix
+#'     converted values and unconverted inputs; compare it with the values
+#'     of the field (e.g., from \code{dump = TRUE}) to find the inputs that
+#'     were not converted.
+#'   \item \strong{The patterns are Python \code{re} patterns} in every
+#'     version: rconvertu and ConvertU.jl run them with PCRE, Stata's
+#'     \code{cconv} with ICU, and mconvertu after a translation. A
+#'     classification meant for all versions should use the portable subset
+#'     described in the section \emph{The classification format}.
+#' }
+#'
+#' \strong{The bundled classification}, \code{system.file("extdata",
+#' "classification.json", package = "rconvertu")}, is the ISO 3166-1 list of
+#' countries and territories (250 records), the same file as the default
+#' classification of the Python, Julia, MATLAB, and Stata versions. Its
+#' fields are:
+#' \itemize{
+#'   \item \code{iso2}, \code{iso3}: alpha-2 and alpha-3 codes, e.g.,
+#'     \code{"AF"} and \code{"AFG"} (recognized as input);
+#'   \item \code{isoN}: numeric code, three digits as text, e.g.,
+#'     \code{"004"}, empty for Kosovo (recognized as input);
+#'   \item \code{name_en}, \code{name_fr}: English and French short names,
+#'     e.g., \code{"Afghanistan"} and \code{"Afghanistan (l')"} (recognized
+#'     as input);
+#'   \item \code{name_cs}: Czech short name, e.g., \code{"Afghánistán"}
+#'     (recognized only where a pattern also matches the Czech spelling);
+#'   \item \code{name_ru}, \code{name_zh}: Russian and Chinese short names
+#'     (output only). For example, \code{cconv(to = "name_zh", text = "AF")}
+#'     returns the Chinese name of Afghanistan\ifelse{latex}{.}{, \code{"阿富汗"}.}
+#' }
+#' The regular expressions take the English and French names (with common
+#' variants such as \emph{Ivory Coast}, \emph{Burma}, or \emph{Holland}) and
+#' the three codes. The Czech, Russian, and Chinese names are output fields:
+#' a Russian or Chinese name is returned unchanged, and a Czech name is
+#' matched only where a pattern also matches its spelling (141 of 250, each
+#' to its own record, e.g., \emph{Japonsko} through the pattern for
+#' \emph{Japon}). The metadata describe the fields, and the seven sources are
+#' returned by \code{info = TRUE}.
+#'
+#' Version 1.2.0 of \pkg{rconvertu} corresponds to version 1.2.0 of the
+#' Python package \pkg{pyconvertu}, version 1.0.0 of the Julia package
+#' \pkg{ConvertU.jl}, version 1.0.0 of the MATLAB package \pkg{mconvertu},
+#' and Stata's \code{pyconvertu} 1.4.2 and \code{cconv} 1.1.3: all six share
+#' the bundled classification and give the same results on its codes and
+#' English and French names.
+#'
+#' @param data list or \code{NULL}, default = \code{NULL}.
+#'   A classification supplied directly, in the layout of a classification
+#'   file (an unnamed list of records, one \code{metadata} entry, and one
+#'   \code{sources} entry; see \emph{The classification format}) or as a
+#'   named list with the elements \code{records}, \code{metadata}, and
+#'   \code{sources}, which is converted to the layout of a file (a single
+#'   string or a character vector in \code{sources} becomes an unnamed
+#'   list). It is checked with the rules and messages of
+#'   \code{\link{check_classification}}: a record of the named list cannot
+#'   have a \code{metadata} or \code{sources} key, and elements that are not
+#'   named lists (e.g., a string, a number, or \code{NULL}) are ignored.
+#'   Without \code{json_file}, it is used for the conversion; with
+#'   \code{json_file}, it is written to that file in the layout of a file,
+#'   without the elements that are not named lists, and the file name is
+#'   returned invisibly. Complex numbers and \code{NaN}, \code{Inf}, and
+#'   \code{-Inf}, which are not JSON, cannot be written (\code{NA} is
+#'   written as \code{null}).
+#'
+#' @param json_file character scalar or \code{NULL}, default = \code{NULL}.
+#'   Path of a classification JSON file (a leading \code{~} is the home
+#'   folder); the bundled \code{classification.json} if \code{NULL}. Read
+#'   when \code{data} is not supplied (a file that contains \code{NaN},
+#'   \code{Infinity}, or \code{-Infinity}, which are not JSON, is refused);
+#'   written when it is.
+#'
+#' @param info logical scalar, default = \code{FALSE}.
+#'   If \code{TRUE}, return the \code{metadata} and \code{sources} entries.
+#'   No conversion. \code{TRUE}, \code{FALSE}, \code{1}, or \code{0}.
+#'
+#' @param dump logical scalar, default = \code{FALSE}.
+#'   If \code{TRUE}, return the records (without the \code{metadata} and
+#'   \code{sources} entries). No conversion. \code{TRUE}, \code{FALSE},
+#'   \code{1}, or \code{0}.
+#'
+#' @param to character scalar.
+#'   The field to return from the matched record, e.g., \code{"iso3"}; a
+#'   non-empty string, required unless \code{info} or \code{dump} is
+#'   \code{TRUE} or \code{data} is written to \code{json_file}. Records
+#'   without this field are skipped; if no record has it, the text is
+#'   returned unchanged.
+#'
+#' @param text character vector or a list of character scalars,
+#'   default = \code{character()}.
+#'   The text to convert. The result has the same length; \code{NULL} or an
+#'   empty vector gives \code{character(0)}. A missing value (\code{NA}, or
+#'   \code{NULL} in a list, as \code{jsonlite} reads a JSON \code{null}) is
+#'   kept as \code{NA} at its position.
+#'
+#' @return
+#' \itemize{
+#'   \item With \code{info = TRUE} or \code{dump = TRUE}: a list of named
+#'     lists, the \code{metadata} and \code{sources} entries or the records,
+#'     as \code{jsonlite::read_json(..., simplifyVector = FALSE)} reads them,
+#'     except that a key repeated in a record keeps its last value and an
+#'     integer of 16 or more digits (a double cannot hold every integer
+#'     beyond 2^53) is kept exactly, as text of class \code{"json"}
+#'     (\pkg{jsonlite}'s class for JSON text). With \code{data}, they are
+#'     the entries of \code{data} in the layout of a file, with
+#'     \code{sources} as an unnamed list, as read from a file (e.g.,
+#'     \code{list("src")} for \code{sources = "src"}).
+#'   \item With \code{data} and \code{json_file}: the file name, invisibly.
+#'   \item Otherwise: a character vector of the length of \code{text}. Each
+#'     element is the value of the field \code{to} of the first matching
+#'     record as text, or the input itself if no record matches or the value
+#'     is \code{null} (\code{NA} for a missing input). A string is returned
+#'     as is, a JSON number with the fewest significant digits that read
+#'     back to it (\code{203} gives \code{"203"}, \code{1.2345678901234567}
+#'     gives \code{"1.2345678901234567"}, and \code{9007199254740993}, beyond
+#'     2^53, gives \code{"9007199254740993"}), and any other value with
+#'     \code{as.character()} (\code{true} gives \code{"TRUE"}). An integer of
+#'     16 or more digits is returned as its digits.
+#' }
+#' Invalid arguments and unusable files signal a \code{convertuError} (see
+#' \emph{Warnings and troubleshooting}).
+#'
+#' @section The classification format:
+#' A classification is a JSON array of records, each with a \code{regex}
+#' and any other fields, followed by one \code{metadata} object
+#' (descriptions of the fields) and one \code{sources} array. In R, it is a
+#' list of named lists, as \code{jsonlite::read_json(..., simplifyVector =
+#' FALSE)} reads such a file (a JSON object is a named list, an array an
+#' unnamed list; \code{sources} may also be a character vector or a single
+#' string):
+#' \preformatted{
+#' list(
+#'   list(regex = "^(.*afgh.*|\\\\s*AFG\\\\s*|\\\\s*AF\\\\s*|\\\\s*004\\\\s*)$",
+#'        iso2 = "AF", iso3 = "AFG", isoN = "004",
+#'        name_en = "Afghanistan", name_fr = "Afghanistan (l')"),
+#'   list(metadata = list(iso3    = "ISO 3166-1 alpha-3 code",
+#'                        name_en = "English short name")),
+#'   list(sources  = list("[https://www.iso.org/obp/ui/#search](ISO 3166-1)"))
+#' )
+#' }
+#' \itemize{
+#'   \item \strong{Records.} Only \code{regex} has a meaning; the other
+#'     fields are the classifications to convert into. A record without the
+#'     field \code{to} is skipped for that conversion.
+#'   \item \strong{Metadata and sources.} Exactly one of each;
+#'     \code{\link{check_classification}} checks the structure. As
+#'     \code{data}, a named list with the elements \code{records},
+#'     \code{metadata}, and \code{sources} is accepted too; its records
+#'     cannot have a \code{metadata} or \code{sources} key, which would
+#'     make them such entries in the layout of a file.
+#'   \item \strong{Portable patterns.} For a file that works as alike as
+#'     possible in all versions, write word boundaries as
+#'     \code{(.*\\W)?x(\\W.*)?} rather than \code{\\b}, and accented letters
+#'     as \code{\\xe9} escapes rather than \code{\\u00e9} (PCRE has no
+#'     \code{\\u}) or a literal \code{é}, as in the bundled file; a named
+#'     character such as \code{\\N{LATIN SMALL LETTER E WITH ACUTE}} works
+#'     in every version for Latin, Greek, and Cyrillic letters and for
+#'     punctuation, currency, and letterlike symbols. Even this subset leaves
+#'     differences: the engines disagree on whether some characters are word
+#'     characters (\code{\\w}), e.g., a lone combining accent (U+0301) or
+#'     \code{²}, and on special case folds (ICU matches \code{ß} with
+#'     \code{ss}), so test unusual input in each version you use.
+#' }
+#' A classification file must be UTF-8; \code{NaN} and \code{Infinity},
+#' which are not JSON, are refused when reading and writing; and a key
+#' repeated in a record keeps its last value, as in the other versions.
+#' \code{cconv(data = ..., json_file = ...)} writes the file as Python's
+#' \code{json.dump(..., ensure_ascii=False, indent=2)} does (UTF-8, no
+#' final newline, \code{NULL} and \code{NA} as \code{null}, \code{sources}
+#' always an array, and \code{/} not escaped), without the elements that
+#' are not named lists, so the bundled file is reproduced byte for byte, and
+#' the file can be read by every version. The writer escapes quotes and
+#' backslashes itself, so a regular expression needs no extra escaping. A
+#' double is written with the fewest significant digits (15, 16, or 17) that
+#' read back to it, negative zero as \code{-0.0}, and an integer of 16 or
+#' more digits read from a file as it was (e.g., \code{9007199254740993},
+#' beyond 2^53); the spelling of a number can differ from Python's (e.g., R
+#' reads \code{1.0} as \code{1} and writes it so). The text is complete
+#' before anything is written, so a value that cannot be written (e.g., an
+#' environment, a complex number, or \code{NaN}, \code{Inf}, or \code{-Inf})
+#' signals an error first. The text then goes to a new temporary file in the
+#' folder of the destination (\code{.<name>.<random>.tmp}), which is renamed
+#' over the destination once it is complete: a symbolic link is written
+#' through (the file it points to is replaced, and the link stays a link;
+#' links are followed one at a time by their text, up to 40, without
+#' resolving \code{..} first), a destination that ends in \code{/} or an
+#' existing file that you cannot write (e.g., a read-only file) is refused,
+#' and the new file keeps the permission bits of the file it replaces (not
+#' its owner or other attributes). Any error or warning while writing (e.g.,
+#' a full disk) signals an error, and the destination is left as it was (or
+#' is not created), with no temporary file left. The folder must therefore
+#' be writable. Only a device is written directly, without a temporary
+#' file: an existing file in a folder whose real path is under \code{/dev}
+#' or \code{/proc}, where links are no longer followed, e.g.,
+#' \code{/dev/null}, \code{/dev/stdout} (also when it is redirected to a
+#' file or a pipe), \code{/proc/self/fd/1}, or a link to one of them (on
+#' Linux, also an ordinary file there, e.g., in \code{/dev/shm}). Any other
+#' path, even one spelled \code{/dev/../...}, goes through the temporary
+#' file (so does a named pipe elsewhere, which R cannot tell from a file),
+#' and a destination that does not exist is never written directly.
+#'
+#' @section Warnings and troubleshooting:
+#' An input that matches nothing is not an error and is returned unchanged,
+#' and a record whose \code{regex} does not compile is skipped without
+#' notice. \pkg{rconvertu} issues one warning of its own, at most once per
+#' call:
+#' \itemize{
+#'   \item \strong{PCRE could not finish matching <n> input(s) against a
+#'     pattern (match limit exceeded); they were treated as not matching
+#'     it.} PCRE gave up on <n> inputs before it could tell whether a
+#'     pattern matches them, typically a long input and a pattern with
+#'     nested repetition (e.g., \code{strrep("a", 8000)} against the
+#'     pattern of American Samoa in the bundled classification); the call
+#'     goes on, and such an input can still match a later record or is
+#'     returned unchanged. Shorten the input or simplify the pattern. PCRE's
+#'     own warnings (\emph{PCRE error ... for element ...}) are not shown.
+#' }
+#' Invalid inputs and unusable files signal a condition of class
+#' \code{c("convertuError", "error", "condition")}, without a call (see
+#' \code{\link{convertuError}}); catch it with
+#' \code{tryCatch(..., convertuError = function(e) ...)}. Each item gives
+#' the message and its cause and remedy.
+#' \itemize{
+#'   \item \strong{`data` must be a list / a named list `data` needs the
+#'     elements `records`, `metadata`, and `sources`}. \code{data} is not a
+#'     list (e.g., a string), or it is a named list without one of the three
+#'     elements.
+#'   \item \strong{exactly one `metadata` / exactly one `sources`}.
+#'     \code{data} lacks the \code{metadata} or \code{sources} entry or has
+#'     two of them.
+#'   \item \strong{`metadata` must be a non-empty named list / `sources`
+#'     must be a non-empty character vector}. An empty or mistyped entry,
+#'     e.g., a JSON array as \code{metadata}, a JSON object as
+#'     \code{sources}, or a source that is not a string.
+#'   \item \strong{need at least one record / at least one record needs
+#'     non-empty `regex`}. \code{data} has no records, or no record has a
+#'     pattern.
+#'   \item \strong{a record cannot have a `metadata` or `sources` key}. A
+#'     record of a named list \code{data} has a \code{metadata} or
+#'     \code{sources} key, which would make it a \code{metadata} or
+#'     \code{sources} entry in the layout of a file; rename the field.
+#'   \item \strong{Classification file not found: ...}. \code{json_file}
+#'     does not exist or is a folder (the path is shown after the expansion
+#'     of \code{~}).
+#'   \item \strong{Unable to read ...: ...}. \code{json_file} exists but
+#'     cannot be read (the message of the system follows, e.g.,
+#'     \emph{Permission denied}).
+#'   \item \strong{Invalid JSON in ...: ...}. \code{json_file} is not valid
+#'     JSON, e.g., an empty or truncated file or a file that contains
+#'     \code{NaN}, \code{Infinity}, or \code{-Infinity} (the message of
+#'     \pkg{jsonlite} follows), or is not valid UTF-8 (\emph{Invalid JSON in
+#'     ...: not valid UTF-8}, e.g., a file saved in Latin-1; save it as
+#'     UTF-8).
+#'   \item \strong{Invalid JSON in ...: R strings cannot hold NUL
+#'     (\\u0000)}. A string of the file (a key or a value) holds the
+#'     character NUL, escaped as \code{\\u0000} or as a raw byte; R strings
+#'     cannot hold it, so the file cannot be read in R (an R-specific limit;
+#'     the other versions read it).
+#'   \item \strong{Mapping JSON must be a list of objects}. The file holds a
+#'     JSON object or a single value (a string, a number, \code{true},
+#'     \code{false}, or \code{null}) instead of an array.
+#'   \item \strong{Unable to write to ...: ...}. With \code{data}, the file
+#'     \code{json_file} cannot be written, e.g., its folder does not exist
+#'     or is not writable, the file is read-only (\emph{Permission denied}),
+#'     the path ends in \code{/} (\emph{Not a directory}), it is reached
+#'     through more than 40 symbolic links (\emph{Too many levels of
+#'     symbolic links}), or the disk is full (R's \emph{problem writing to
+#'     connection}), or a value cannot be written as JSON, e.g., an
+#'     environment, a string that is not valid UTF-8 (\emph{a string is not
+#'     valid UTF-8}), a complex number (\emph{complex numbers are not valid
+#'     JSON}), or \code{NaN}, \code{Inf}, or \code{-Inf} (\emph{NaN and
+#'     Infinity are not valid JSON}; \code{NA} is written as \code{null});
+#'     an existing file is then left unchanged, and no temporary file is
+#'     left (a device, i.e., an existing file in a folder under
+#'     \code{/dev} or \code{/proc}, e.g., \code{/dev/null} or
+#'     \code{/dev/stdout}, is written directly).
+#'   \item \strong{`info` must be TRUE or FALSE / `dump` must be TRUE or
+#'     FALSE}. A flag that is not a single \code{TRUE}, \code{FALSE},
+#'     \code{1}, or \code{0}, e.g., \code{NA} or \code{"yes"}.
+#'   \item \strong{`to` must be a non-empty string}. \code{to} is missing,
+#'     empty, \code{NA}, not a string, or longer than one string.
+#'   \item \strong{`text` must be a character vector or a list of strings}.
+#'     \code{text} is of another type, e.g., a number or a factor, or a list
+#'     with an element that is not a single string or a missing value.
+#' }
+#'
+#' @section Limitations:
+#' \itemize{
+#'   \item \strong{Patterns, not a dictionary.} The conversion is as good as
+#'     the regular expressions: a misspelling or a variant they do not cover
+#'     is returned unchanged, and an ambiguous name goes to the record that
+#'     takes it (\emph{Korea} gives \code{KOR}, \emph{Congo} gives
+#'     \code{COG}). There is no fuzzy matching and no transliteration
+#'     (\emph{Chekhiya} is returned unchanged).
+#'   \item \strong{Current countries only.} The bundled classification is
+#'     the current ISO 3166-1 list. Names of former countries are returned
+#'     unchanged (\emph{Czechoslovakia}, \emph{Yugoslavia}, \emph{USSR}) or
+#'     matched to a current country where a pattern takes them (\emph{East
+#'     Germany} gives \code{DEU}); check historical data before converting
+#'     it.
+#'   \item \strong{Output-only names.} Czech, Russian, and Chinese names are
+#'     not recognized as input, except Czech names that a pattern also
+#'     matches.
+#'   \item \strong{Normalization.} Only NFC and outer whitespace are
+#'     normalized; inner whitespace, punctuation, and compatibility forms
+#'     (e.g., full-width letters) are left to the patterns.
+#'   \item \strong{Regular-expression dialects.} The same pattern can behave
+#'     differently in Python's \code{re}, PCRE (R, Julia), ICU (Stata's
+#'     \code{cconv}), and MATLAB's \code{regexp}, e.g., \code{\\b},
+#'     \code{\\u} escapes, word characters, or special case folds; the
+#'     portable subset of \emph{The classification format} avoids most of
+#'     these differences.
+#'   \item \strong{R strings.} A classification file whose strings hold NUL
+#'     cannot be read in R (see \emph{Warnings and troubleshooting}).
+#' }
+#'
+#' @seealso \code{\link{check_classification}},
+#'   \code{\link{convertuError}}, \code{\link[jsonlite]{read_json}}
+#'
+#' @examples
+#' # names and codes to ISO 3166-1 codes
+#' text    <- c("Czechia", "Slovaquie", "DE", "004", "Kosovo", "Atlantis")
+#' print(cconv(to = "iso3",    text = text))
+#' print(cconv(to = "isoN",    text = text))
+#' print(cconv(to = "name_en", text = text))
+#'
+#' # Czech, Russian, and Chinese names are output fields
+#' text    <- c("Germany", "Chine", "United States of America")
+#' print(cconv(to = "name_cs", text = text))
+#' print(cconv(to = "name_ru", text = text))
+#' print(cconv(to = "name_zh", text = text))
+#' # Czech, Russian, and Chinese names as input (in Unicode escapes)
+#' cs      <- "N\u011bmecko"
+#' ru      <- "\u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
+#' zh      <- "\u5fb7\u56fd"
+#' print(cconv(to = "iso3", text = c(cs, ru, zh, "Japonsko")))
+#'
+#' # accents, padding, and unmatched text: a decomposed accent with padding
+#' # (e + U+0301, a tab), composed and unaccented spellings, upper case, an
+#' # unknown name, and an empty string
+#' text    <- c("  Re\u0301union\t", "C\u00f4te d'Ivoire", "Cote d'Ivoire",
+#'              "C\u00d4TE D'IVOIRE", "Atlantis", "")
+#' print(cconv(to = "iso3", text = text))
+#' print(cconv(to = "iso3", text = " Atlantis "))
+#'
+#' # metadata and records
+#' info    <- cconv(info = TRUE)
+#' print(names(info[[1]]$metadata))            # the described fields
+#' print(length(info[[2]]$sources))            # the number of sources
+#' records <- cconv(dump = TRUE)
+#' print(length(records))
+#'
+#' # a classification of your own
+#' regions <- list(
+#'   list(regex = "^(.*czech.*|\\s*CZE?\\s*)$", iso3 = "CZE",
+#'        region = "Europe"),
+#'   list(regex = "^(.*afgh.*|\\s*AFG?\\s*)$",  iso3 = "AFG",
+#'        region = "Asia"),
+#'   list(metadata = list(iso3   = "ISO 3166-1 alpha-3 code",
+#'                        region = "Continent")),
+#'   list(sources  = list(
+#'     "[https://unstats.un.org/unsd/methodology/m49/](UN M49)"))
+#' )
+#' print(cconv(data = regions, to = "region",
+#'             text = c("Czechia", "AF", "Atlantis")))
+#'
+#' # writing and reading a classification file
+#' f       <- file.path(tempdir(), "regions.json")
+#' cconv(data = regions, json_file = f)
+#' print(cconv(json_file = f, to = "region", text = c("CZE", "Afghanistan")))
+#' unlink(f)
+#'
+#' @noMd
+#' @export
+cconv          <- function(data = NULL, json_file = NULL, info = FALSE,
+                           dump = FALSE, to = NULL, text = character()) {
+  info <- .flag(info, "info")                        # TRUE/FALSE or 1/0
+  dump <- .flag(dump, "dump")
+
+  # retrieve the metadata/sources and classification
+  if (! is.null(data)) {                             # read from the argument
+    # checked as by check_classification(); a named list (shape B) becomes
+    # the layout of a file (shape A), which is also what is written
+    data <- .validate(data)
+    if (! is.null(json_file)) {
+      return(.write.json(data, json_file))
+    }
+  } else {                                           # read from the file
+    if (is.null(json_file)) {
+      json_file <- system.file("extdata", "classification.json",
+                               package = "rconvertu", mustWork = TRUE )
+    }
+    data <- .read.json(json_file)
   }
-  
-  # Locate the single metadata and sources wrappers
-  i_meta <- which(vapply(
-    obj, function(d) is.list(d) && !is.null(d$metadata), logical(1)
-  ))
-  i_src  <- which(vapply(
-    obj, function(d) is.list(d) && !is.null(d$sources),  logical(1)
-  ))
-  
-  if (! identical(length(i_meta), 1L)) {
-    stop("`data` must contain exactly one `metadata` entry", call. = FALSE)
+  metadata       <- Filter(function(d) .has(d, "metadata") ||
+                                       .has(d, "sources"),  data)
+  classification <- Filter(function(d) .is_object(d)       &&
+                                       ! .has(d, "metadata") &&
+                                       ! .has(d, "sources"),  data)
+
+  # return metadata/sources or classification
+  if (info) return(metadata      )
+  if (dump) return(classification)
+
+  # process arguments
+  if (! is.character(to) || length(to) != 1L || is.na(to) || ! nzchar(to)) {
+    stop(.error("`to` must be a non-empty string"))
   }
-  if (! identical(length(i_src), 1L)) {
-    stop("`data` must contain exactly one `sources` entry",  call. = FALSE)
+  if (length(text)     == 0) return(character())
+  text <- .text(text)                                # NA kept
+
+  # precompile patterns once (\N{NAME} as \x{HHHH}; (*UCP) gives \w, \W,
+  # and \s their Unicode meaning, as in Python); records whose regex is not
+  # a non-empty string or does not compile are skipped; a key repeated in a
+  # record keeps its last value
+  compiled <- list()
+  for (d in classification) {                        # a record: a named list
+    k <- names(d)
+    i <- which(k == "regex")
+    j <- which(k == to)
+    if (! length(i) || ! length(j) || ! .is_regex(r <- d[[i[length(i)]]])) {
+      next
+    }
+    p <- .pattern(r)
+    if (! is.null(p)) compiled[[length(compiled) + 1L]] <- list(p, d[[max(j)]])
   }
-  
-  md  <- obj[[i_meta]]$metadata
-  src <- obj[[i_src]]$sources
-  
-  # metadata: non-empty named list
-  if (!is.list(md) || length(md) == 0L) {
-    stop("`metadata` must be a non-empty named list", call. = FALSE)
+  if (length(compiled) == 0) return(text)
+
+  # convert compiled: match Unicode NFC (e + U+0301 as U+00E9) without outer
+  # whitespace, as Stata's pyconvertu and cconv do, and keep the original
+  # text for the unmatched case (NA stays NA); the first entry that matches
+  # wins; an input that PCRE cannot finish matching against a pattern (match
+  # limit exceeded) does not match it, with one warning per call
+  result <- text
+  t      <- .clean(text)
+  todo   <- ! is.na(t)
+  limit  <- rep(FALSE, length(t))
+  for (d in compiled) {
+    if (! any(todo)) break
+    i   <- which(todo)
+    hit <- .match(d[[1L]], t[i], function(k) limit[i[k]] <<- TRUE)
+    if (! any(hit)) next
+    val <- d[[2L]]
+    if (! is.null(val) && length(val) == 1L && ! is.na(val)) {
+      result[i[hit]] <- .text_value(val)             # return converted text
+    }                                                # or original text
+    todo[i[hit]] <- FALSE
   }
-  
-  # sources: allow character or list-of-character; normalize to character
-  if (is.list(src)) src <- unlist(src, use.names = FALSE)
-  if (!is.character(src) || length(src) == 0L) {
-    stop("`sources` must be a non-empty character vector", call. = FALSE)
+  if (any(limit)) {
+    warning(sprintf(paste("PCRE could not finish matching %d input(s)",
+                          "against a pattern (match limit exceeded); they",
+                          "were treated as not matching it."), sum(limit)),
+            call. = FALSE)
   }
-  
-  # Records are all other elements (may be unnamed)
-  rec_ix <- setdiff(seq_along(obj), c(i_meta, i_src))
-  if (length(rec_ix) == 0L) {
-    stop("`data` must contain at least one record element", call. = FALSE)
+  if (length(text) == 1) result[1] else result
+}
+
+#' @rdname cconv
+#' @export
+convertu       <- cconv                                # alias
+################################################################################
+# Ancillary functions
+################################################################################
+# `info` and `dump`: TRUE, FALSE, 1, or 0 as a logical scalar; anything else
+# (NA, a string, a vector) signals a convertuError
+.flag <- function(x, name) {
+  if ((is.logical(x) || is.numeric(x)) && length(x) == 1L && ! is.na(x) &&
+      x %in% c(0, 1)) {
+    return(isTRUE(x == 1))
   }
-  
-  # At least one record has a non-empty regex
-  has_regex <- any(vapply(obj[rec_ix], function(d) {
-    is.list(d) && is.character(d$regex) &&
-      length(d$regex) == 1L && nzchar(d$regex)
-  }, logical(1)))
-  if (!has_regex) {
-    stop("`data` must contain at least one entry with a non-empty `regex`",
-         call. = FALSE)
+  stop(.error(sprintf("`%s` must be TRUE or FALSE", name)))
+}
+
+# `text`: a character vector (NA kept), a logical vector of NA only, or a
+# list of single strings, NA, or NULL (a JSON null) as a character vector;
+# a missing value is NA_character_ at its position
+.text <- function(text) {
+  na <- function(z) is.null(z) || (is.atomic(z) && length(z) == 1L &&
+                                   (is.character(z) || is.logical(z)) &&
+                                   is.na(z))
+  if (is.character(text)) {
+    return(as.character(text))
   }
-  
-  invisible(NULL)
+  if (is.logical(text) && all(is.na(text))) {
+    return(rep(NA_character_, length(text)))
+  }
+  if (is.list(text) && all(vapply(text, function(z) {
+    na(z) || (is.character(z) && length(z) == 1L)
+  }, logical(1)))) {
+    return(vapply(text, function(z) if (na(z)) NA_character_ else z,
+                  character(1), USE.NAMES = FALSE))
+  }
+  stop(.error("`text` must be a character vector or a list of strings"))
+}
+
+# Read a classification file: checks in the order of the other versions
+# (not found, unreadable, invalid JSON, not an array); R's warning
+# "cannot open file" is not shown: its system message is part of the error.
+# The text must be valid UTF-8 and free of NUL (raw or escaped as \u0000,
+# which R strings cannot hold); integers of 16 or more digits are read
+# exactly, and a key repeated in an object keeps its last value (see
+# .from_json()); the JSON parser is jsonlite's (its messages follow "Invalid
+# JSON in <path>: ")
+.read.json <- function(json_file) {
+  path <- path.expand(json_file)
+  if (! file.exists(path) || dir.exists(path)) {
+    stop(.error(sprintf("Classification file not found: %s", path)))
+  }
+  bytes <- .io(readBin(path, "raw", file.size(path)), "Unable to read %s: %s",
+               path)
+  bad   <- function(why) {
+    stop(.error(sprintf("Invalid JSON in %s: %s", path, why)))
+  }
+  nul   <- bytes == as.raw(0L)
+  json  <- rawToChar(if (any(nul)) bytes[! nul] else bytes)
+  Encoding(json) <- "UTF-8"
+  if (! validUTF8(json)) bad("not valid UTF-8")
+  esc   <- "(?<!\\\\)(?:\\\\\\\\)*\\\\u0000"       # not itself escaped
+  if (any(nul) || (grepl("\\u0000", json, fixed = TRUE) &&
+                   grepl(esc, json, perl = TRUE))) {
+    bad("R strings cannot hold NUL (\\u0000)")
+  }
+  data  <- tryCatch(.from_json(json), error = function(e) {
+    bad(sub("\\s+$", "", conditionMessage(e)))
+  })
+  if (! .is_array(data)) {                           # an object, a string, a
+    stop(.error("Mapping JSON must be a list of objects"))  # number, null
+  }
+  data
+}
+
+# Parse JSON text as jsonlite::parse_json(..., simplifyVector = FALSE) does,
+# except that an integer of 16 or more digits (beyond 2^53, a double cannot
+# hold every integer) is its text, of class "json" (jsonlite's class for JSON
+# text), so it is converted and written back exactly, and that a key
+# repeated in an object keeps its last value at the place of its first (as
+# Python's json.load() does)
+.from_json <- function(json) {
+  x   <- jsonlite::parse_json(json, simplifyVector = FALSE)
+  big <- NULL
+  if (grepl("[0-9]{16}", json, perl = TRUE)) {
+    # the numbers of the text in its order, which is that of the walk below
+    tok <- regmatches(json, gregexpr(paste0(
+      '(?s)"(?:[^"\\\\]++|\\\\.)*+"|',                # a string (skipped) or
+      "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"),  # a number
+      json, perl = TRUE))[[1L]]
+    tok <- tok[! startsWith(tok, "\"")]
+    if (any(b <- grepl("^-?[0-9]{16,}$", tok))) big <- ifelse(b, tok, NA)
+  }
+  .tidy(x, big)
+}
+
+# The walk of .from_json(): numbers are replaced by the texts `big` (in
+# their order; NA keeps a number), and a repeated key keeps its last value
+.tidy <- function(x, big = NULL) {
+  n    <- 0L
+  walk <- function(x) {
+    if (! is.list(x)) {
+      if (! is.null(big) && is.numeric(x)) {
+        n <<- n + 1L
+        if (! is.na(big[n])) x <- structure(big[n], class = "json")
+      }
+      return(x)
+    }
+    if (! is.null(big)) {
+      if (length(x)) x[] <- lapply(x, walk)
+    } else if (any(sub <- vapply(x, is.list, NA))) {
+      x[sub] <- lapply(x[sub], walk)
+    }
+    k <- names(x)
+    if (! is.null(k) && anyDuplicated(k)) {
+      u <- unique(k)
+      x <- x[vapply(u, function(m) max(which(k == m)), 1L)]
+      names(x) <- u
+    }
+    x
+  }
+  walk(x)
+}
+
+# Evaluate a file operation; on an error, signal a convertuError with `fmt`,
+# the path, and the system message of R's warning "cannot open file '...':
+# <message>" (or of the error), and do not show the warning
+.io <- function(expr, fmt, path) {
+  w <- NULL
+  tryCatch(withCallingHandlers(expr, warning = function(x) {
+    w <<- conditionMessage(x)
+    invokeRestart("muffleWarning")
+  }), error = function(e) {
+    msg <- if (is.null(w)) conditionMessage(e) else
+           sub("^cannot open file '.*': ", "", w)
+    stop(.error(sprintf(fmt, path, msg)))
+  })
 }
 
 # Code points removed from both ends of an input before matching: the
 # characters Python's str.strip() removes (str.isspace()), as in Stata's
 # pyconvertu and cconv: U+0009-U+000D, U+001C-U+0020, U+0085, U+00A0, U+1680,
-# U+2000-U+200A, U+2028, U+2029, U+202F, U+205F and U+3000
+# U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, and U+3000
 .space <- c(0x09:0x0d, 0x1c:0x20, 0x85, 0xa0, 0x1680, 0x2000:0x200a,
             0x2028, 0x2029, 0x202f, 0x205f, 0x3000)
 
@@ -73,223 +667,340 @@
   enc2utf8(t)
 }
 
-# Write data as Python's json.dump(data, f, ensure_ascii = FALSE, indent = 2)
-# does: UTF-8, quotes and backslashes escaped, no final newline, NULL and NA
-# as null; `sources` is always an array
+# A pattern as PCRE runs it: \N{NAME} as \x{HHHH} (.named()) and the prefix
+# (*UCP), and (*UTF) if a name was translated (R uses PCRE's UTF mode only
+# for non-ASCII text, and \x{HHHH} above \x{ff} needs it); NULL if the
+# pattern is invalid (an unknown name) or does not compile
+.pattern <- function(regex) {
+  p <- .named(regex)
+  if (is.null(p)) return(NULL)
+  p <- paste0(if (! identical(p, regex)) "(*UTF)", "(*UCP)", p)
+  ok <- tryCatch(suppressWarnings({ grepl(p, "", perl = TRUE); TRUE }),
+                 error = function(e) FALSE)
+  if (ok) p else NULL
+}
+
+# Python's named character \N{NAME} as \x{HHHH}, with the table of mconvertu
+# (inst/extdata/unicode_names.txt: Latin, Greek, and Cyrillic letters,
+# punctuation, and currency and letterlike symbols of Unicode 16.0.0), the
+# name matched case-insensitively after trimming; an escaped backslash is
+# skipped (\\N{...} is a backslash and the text N{...}); \N without {NAME}
+# or an unknown name makes the pattern invalid (NULL), as in Python
+.named <- function(p) {
+  if (! grepl("\\N", p, fixed = TRUE)) return(p)
+  m   <- gregexpr("(?s)\\\\(?:N(?:\\{[^}]*\\})?|.)", p, perl = TRUE)
+  tok <- regmatches(p, m)[[1L]]
+  n   <- startsWith(tok, "\\N")
+  if (! any(n)) return(p)
+  if (! all(endsWith(tok[n], "}"))) return(NULL)
+  cp  <- .names()[toupper(trimws(substr(tok[n], 4L, nchar(tok[n]) - 1L)))]
+  if (anyNA(cp)) return(NULL)
+  tok[n] <- sprintf("\\x{%X}", cp)
+  regmatches(p, m) <- list(tok)
+  p
+}
+
+# The table of character names (upper case) and code points, read once
+.names <- local({
+  tab <- NULL
+  function() {
+    if (is.null(tab)) {
+      l   <- readLines(system.file("extdata", "unicode_names.txt",
+                                   package = "rconvertu", mustWork = TRUE),
+                       encoding = "UTF-8", warn = FALSE)
+      l   <- l[grepl("^[0-9A-F]+\t", l)]
+      k   <- regexpr("\t", l, fixed = TRUE)
+      v   <- strtoi(substr(l, 1L, k - 1L), 16L)
+      names(v) <- toupper(substr(l, k + 1L, nchar(l)))
+      tab <<- v
+    }
+    tab
+  }
+})
+
+# Match the inputs `x` against the pattern `p`; PCRE's warning for an input
+# that it cannot finish matching (e.g., "match limit exceeded" for element
+# k) is not shown: fail(k) is called, and the input does not match
+.match <- function(p, x, fail) {
+  withCallingHandlers(grepl(p, x, perl = TRUE, ignore.case = TRUE),
+                      warning = function(w) {
+    m <- conditionMessage(w)
+    if (grepl("PCRE", m, fixed = TRUE)) {
+      k <- regmatches(m, gregexpr("[0-9]+", m))[[1L]]
+      if (length(k)) fail(as.integer(k[length(k)]))
+      invokeRestart("muffleWarning")
+    }
+  })
+}
+
+# A field value as text: a double with the digits of .num(), any other value
+# with as.character() (e.g., TRUE as "TRUE", an integer of 16 or more digits
+# read from a file as its digits)
+.text_value <- function(v) {
+  if (is.double(v) && ! is.object(v) && is.finite(v)) .num(v) else
+    as.character(v)
+}
+
+# Doubles as JSON numbers with the fewest significant digits (15, 16, or 17)
+# that read back to the same double, e.g., 1.2345678901234567 and 1e-09;
+# negative zero as -0.0 (-0 reads back as the integer 0); NA otherwise
+.num <- function(x) {
+  s <- sprintf("%.15g", x)
+  for (d in 16:17) {
+    i <- which(is.finite(x))
+    i <- i[jsonlite::parse_json(sprintf("[%s]", paste(s[i], collapse = ",")),
+                                simplifyVector = TRUE) != x[i]]
+    if (! length(i)) break
+    s[i] <- sprintf(paste0("%.", d, "g"), x[i])
+  }
+  s[which(x == 0 & 1 / x < 0)] <- "-0.0"
+  s[! is.finite(x)] <- NA_character_
+  s
+}
+
+# Strings as JSON strings, as Python's json.dumps(..., ensure_ascii=False):
+# a quote, a backslash, and U+0001-U+001F escaped (\b, \t, \n, \f, \r, or
+# six characters such as \u001c), the rest (including /) as is; NA as NA
+.str <- function(s) {
+  s <- enc2utf8(as.character(s))
+  if (! all(validUTF8(s[! is.na(s)]))) stop("a string is not valid UTF-8")
+  i <- which(grepl("[\\x01-\\x1f\"\\\\]", s, perl = TRUE))
+  if (length(i)) {
+    x <- gsub("\\", "\\\\", s[i], fixed = TRUE)
+    x <- gsub("\"", "\\\"", x,    fixed = TRUE)
+    for (k in 1:31) {
+      e <- switch(as.character(k), "8" = "\\b", "9" = "\\t", "10" = "\\n",
+                  "12" = "\\f", "13" = "\\r", sprintf("\\u%04x", k))
+      x <- gsub(intToUtf8(k), e, x, fixed = TRUE)
+    }
+    s[i] <- x
+  }
+  ifelse(is.na(s), NA_character_, paste0("\"", s, "\""))
+}
+
+# TRUE if `x` holds NaN, Inf, or -Inf (not NA) at any depth, e.g., in a
+# list, a vector, a matrix, or a data frame
+.nonfinite <- function(x) {
+  if (is.list(x)) {
+    for (v in x) if (.nonfinite(v)) return(TRUE)
+    return(FALSE)
+  }
+  is.double(x) && any(is.nan(x) | is.infinite(x))
+}
+
+# TRUE if `x` holds a complex number (also NaN or NA as a complex) at any
+# depth, e.g., in a list, a vector, a matrix, or a data frame
+.complex <- function(x) {
+  if (is.list(x)) {
+    for (v in x) if (.complex(v)) return(TRUE)
+    return(FALSE)
+  }
+  is.complex(x)
+}
+
+# JSON text of `x` as Python's json.dumps(x, ensure_ascii=False, indent=2)
+# writes it: a named list is an object and another list an array; a vector
+# of length one is a value and another vector an array; NULL and NA are
+# null; a big integer of class "json" is written as is; other objects (e.g.,
+# a date) as jsonlite::toJSON() writes them, and a value that it cannot
+# write (e.g., an environment) signals its error
+.json <- function(x, ind = "") {
+  if (is.null(x)) return("null")
+  if (inherits(x, "json")) {
+    s <- as.character(x)
+    if (length(s) == 1L && grepl(paste0("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?",
+                                        "([eE][+-]?[0-9]+)?$"), s)) return(s)
+    return(.json(.from_json(paste(s, collapse = "")), ind))
+  }
+  if (is.factor(x)) x <- as.character(x)
+  if (is.object(x) || ! is.null(dim(x)) ||
+      ! (is.list(x) || is.logical(x) || is.numeric(x) || is.character(x))) {
+    return(.json(.from_json(jsonlite::toJSON(x, auto_unbox = TRUE,
+                                             digits = NA, null = "null",
+                                             na = "null")), ind))
+  }
+  in2 <- paste0(ind, "  ")
+  arr <- function(v, o, c) {
+    if (! length(v)) return(paste0(o, c))
+    paste0(o, "\n", in2, paste(v, collapse = paste0(",\n", in2)), "\n", ind,
+           c)
+  }
+  if (is.list(x)) {
+    v <- vapply(x, .json, "", in2, USE.NAMES = FALSE)
+    if (! .is_object(x)) return(arr(v, "[", "]"))
+    return(arr(if (length(v)) paste0(.str(names(x)), ": ", v), "{", "}"))
+  }
+  s <- if (is.character(x)) .str(x) else if (is.double(x)) .num(x) else
+       if (is.logical(x)) ifelse(x, "true", "false") else as.character(x)
+  s[is.na(s)] <- "null"
+  if (length(s) == 1L) s else arr(s, "[", "]")
+}
+
+# Write data (the layout of a file) as Python's json.dump(data, f,
+# ensure_ascii=False, indent=2) does (see .json()): UTF-8, no final newline;
+# only the elements that are objects (named lists: the records and the
+# `metadata` and `sources` entries) are written, and `sources` is always an
+# array. Complex numbers and NaN, Inf, and -Inf, which are not JSON, signal
+# an error (the complex message first; NA is null). The text is complete
+# before anything is written, and .write.file() replaces the file only when
+# all of it was written, so a failure leaves an existing file as it was
 .write.json <- function(data, json_file) {
-  data <- lapply(data, function(d) {
-    if (is.list(d) && ! is.null(d[["sources"]])) {
-      d[["sources"]] <- as.list(unlist(d[["sources"]], use.names = FALSE))
+  path <- path.expand(json_file)
+  data <- lapply(Filter(.is_object, data), function(d) {
+    for (k in which(names(d) == "sources")) {
+      s <- d[[k]]
+      if (! is.null(s)) d[[k]] <- as.list(unlist(s, use.names = FALSE))
     }
     d
   })
-  json <- jsonlite::toJSON(data, auto_unbox = TRUE, pretty = TRUE,
-                           digits = NA, null = "null", na = "null")
-  con  <- file(json_file, open = "wb")
-  on.exit(close(con))
-  writeBin(charToRaw(enc2utf8(as.character(json))), con)
+  json <- tryCatch({
+    if (.complex(data))   stop("complex numbers are not valid JSON")
+    if (.nonfinite(data)) stop("NaN and Infinity are not valid JSON")
+    .json(data)
+  }, error = function(e) {
+    stop(.error(sprintf("Unable to write to %s: %s", path,
+                        sub("\\s+$", "", conditionMessage(e)))))
+  })
+  .write.file(path, charToRaw(json))
   invisible(json_file)
 }
 
-#' Convert text into target classifications (e.g., ISO 3166-1) using a JSON
-#' mapping with regular expressions.
-#'
-#' Pure-R implementation of the **convertu** API.
-#' Converts text into a target classification using a JSON mapping, or
-#' returns mapping/metadata (`info` / `dump` modes).
-#'
-#' Behavior:
-#' * `info = TRUE` → returns only metadata and sources entries (no conversion).
-#' * `dump = TRUE` → returns the full classification (no metadata/sources).
-#' * Otherwise → converts `text` using regex-based matching and returns the
-#'   value from the requested field `to`.
-#'
-#' Matching works as in the Stata commands `pyconvertu` (1.4.2) and `cconv`
-#' (1.1.3) and the Python package pyconvertu (1.2.0):
-#' * every input is matched in Unicode normalization form C (NFC) and without
-#'   leading or trailing whitespace (the characters Python's `str.strip()`
-#'   removes), so decomposed accents (e.g. `e` followed by U+0301) and padding
-#'   give the same result as the composed, trimmed text;
-#' * the regular expressions are Perl-compatible (PCRE), case-insensitive,
-#'   without a multiline flag and with Unicode `\w`, `\W` and `\s`
-#'   (`(*UCP)`), and the first entry whose `regex` matches wins;
-#' * an input that matches nothing is returned unchanged (not normalized or
-#'   trimmed), and `NA` stays `NA`.
-#'
-#' The bundled classification is the ISO 3166-1 list of countries and
-#' territories: alpha-2 (`iso2`), alpha-3 (`iso3`) and numeric codes (`isoN`,
-#' three digits as text, e.g. `"004"`; Kosovo has none) and short names in
-#' English, French, Czech, Russian and Chinese (`name_en`, `name_fr`,
-#' `name_cs`, `name_ru`, `name_zh`). The regular expressions recognize the
-#' codes and the English and French names; the Czech, Russian and Chinese
-#' names are output fields (a name in these languages is matched only where
-#' it is spelled like the English or French one). It is the same file as the
-#' default dictionary of the Stata commands.
-#'
-#' @param data list of named lists (optional). A complete classification
-#'   mapping provided directly. If supplied without `json_file`, this data will
-#'   be used in-memory for conversions without reading from disk. If both
-#'   `data` and `json_file` are supplied, the data is written to `json_file`
-#'   (UTF-8, formatted as Python's `json.dump(..., ensure_ascii = FALSE,
-#'   indent = 2)`) and the file path is returned invisibly.
-#' @param json_file character(1). Path to the classification JSON file.
-#'   If not provided, the default bundled `classification.json` is used
-#'   (resolved via `system.file("extdata", "classification.json",
-#'   package="rconvertu")`). When `data` is not supplied, this file is loaded
-#'   and used as the source mapping. When `data` is supplied along with 
-#'   `json_file`, the data is written to `json_file`.
-#' @param info logical(1). If `TRUE`, return only metadata/sources entries.
-#'   No conversion is performed.
-#' @param dump logical(1). If `TRUE`, return the full mapping (filtered of
-#'   metadata/sources). No conversion is performed.
-#' @param to character(1). Target field name to return from matched records
-#'   (e.g., `"iso3"`).
-#' @param text character(). One or more input strings to convert. A single
-#'   string input yields a single string output; a vector yields a character
-#'   vector of converted results. Inputs are matched as NFC without outer
-#'   whitespace.
-#'
-#' @return
-#' If `info = TRUE` or `dump = TRUE`, returns a list of records.
-#' Otherwise, returns a character vector of converted values:
-#' \itemize{
-#'   \item If `length(text) == 1`, returns a length-one character scalar.
-#'   \item If no match is found for an input, the original value is returned
-#'     unchanged.
-#' }
-#'
-#' @examples
-#' # Single conversion
-#' cconv(to = "iso3", text = "Czech Republic")
-#'
-#' # Multiple conversions
-#' cconv(to = "iso3", text = c("Czech Republic", "Slovakia"))
-#'
-#' # Decomposed accents and padding are ignored; unmatched text is kept
-#' cconv(to = "isoN", text = c(" Re\u0301union ", "Atlantis"))
-#'
-#' # Show bundled metadata
-#' cconv(info = TRUE)
-#'
-#' # Dump classification mapping only
-#' cconv(dump = TRUE)
-#'
-#' @section Data template (list of named lists):
-#' The classification is a top-level list with three kinds of elements:
-#'
-#' 1) Many record elements (unnamed or named) with fields:
-#'    \itemize{
-#'      \item \code{regex}   (chr): pattern matching the input text.
-#'      \item \code{name_en} (chr): English short name.
-#'      \item \code{name_fr} (chr): French short name (optional).
-#'      \item \code{iso3}    (chr): alpha-3 code (example field).
-#'      \item \code{iso2}    (chr): alpha-2 code (example field).
-#'      \item \code{isoN}    (chr): numeric code, three digits (example field).
-#'    }
-#'
-#' 2) One element \code{metadata} (named list) mapping field names to their
-#'    human-readable descriptions:
-#'    \preformatted{
-#'    metadata = list(
-#'      iso2    = "ISO 3166-1 alpha-2 code",
-#'      iso3    = "ISO 3166-1 alpha-3 code",
-#'      isoN    = "ISO 3166-1 numeric (numeric-3) code",
-#'      name_en = "English short name",
-#'      name_fr = "Nom court français"
-#'    )
-#'    }
-#'
-#' 3) One element \code{sources} (character vector) with references:
-#'    \preformatted{
-#'    sources = list(
-#'      "[https://www.iso.org/obp/ui/#search](ISO 3166-1 Country Codes)",
-#'      "[https://en.wikipedia.org/wiki/List_of_alternative_country_names](Wikipedia)"
-#'    )
-#'    }
-#'
-#' For a file that works the same in the Stata, Python, R and Julia versions,
-#' write word boundaries as `(.*\W)?x(\W.*)?` rather than `\b`, and
-#' accented letters as `\xe9` escapes (PCRE has no `\u00e9`).
-#'
-#' @export
-cconv          <- function(data = NULL, json_file = NULL, info = FALSE,
-                           dump = FALSE, to = NULL, text = character()) {
-  # retrieve the metadata/sources and classification
-  if (! is.null(data)) {                             # read from the argument
-    .validate.data(data)
-    if (! is.null(json_file)) {
-      return(.write.json(data, json_file))
+# Write `bytes` to the file `path` safely, as the other versions do:
+# 1. a symbolic link is followed (.link_target()), so the file it points to
+#    is written and the link stays a link;
+# 2. a folder is refused, and so is a destination that ends in "/" (the
+#    reason is the system's, e.g., "Not a directory"; nothing is created)
+#    and an existing destination that the user cannot write (e.g., mode
+#    444), since renaming over it would bypass its permissions;
+# 3. the bytes go to a new temporary file ".<name>.<random>.tmp" in the
+#    folder of the destination (.tmpname(); created exclusively, mode "wxb",
+#    so a file of that name is never opened; <name> is cut to 50
+#    characters), which first gets the permission bits of an existing
+#    destination (Sys.chmod(); not the owner, group, ACLs, or extended
+#    attributes) and is then written, flushed, and closed;
+# 4. it is renamed over the destination (file.rename()).
+# On Unix-alikes, a device, which cannot be replaced, is written directly
+# (no temporary file, no rename): .link_target() stops following links at
+# an existing file whose folder has a real path under /dev or /proc
+# (.devfolder()), e.g., /dev/null, /dev/stdout, or /proc/self/fd/1, and
+# that path is opened. There, a link is not what its text says: on Linux,
+# /proc/self/fd/1 is "pipe:[N]" (no such file) or the real path of the file
+# that the standard output is redirected to, which a rename would replace
+# while the shell keeps writing to the old file; on macOS, /dev/fd/1 is no
+# link at all but a regular file to stat(). The spelling of the path does
+# not count, so "/dev/../tmp/x.json" (folder "/dev/..", i.e., "/") is an
+# ordinary file, and a destination that does not exist is never written
+# directly. A named pipe outside these folders is not recognized (R cannot
+# tell its type) and is replaced like a file. Any error or warning in
+# these steps (e.g., R's warning "problem writing to connection" for a full
+# disk or a file-size limit, or a status other than 0 from close()) signals
+# "Unable to write to <path>: <reason>"; the destination is then as it was
+# (or absent), and the temporary file is removed. .devfolder(), .tmpname(),
+# .put(), and .rename() are separate so that tests can mark a folder as a
+# device folder, choose the temporary name, and inject a failure after the
+# temporary file was written
+.write.file <- function(path, bytes) {
+  fail <- function(why) {
+    stop(.error(sprintf("Unable to write to %s: %s", path, why)))
+  }
+  step <- function(expr) {                           # a warning is an error
+    why <- NULL
+    val <- tryCatch(expr, warning = function(w) why <<- .reason(w),
+                          error   = function(e) why <<- .reason(e))
+    if (! is.null(why)) fail(why)
+    val
+  }
+  if (! nzchar(path))      fail("No such file or directory")
+  dest <- .link_target(path)
+  if (is.null(dest))       fail("Too many levels of symbolic links")
+  if (dir.exists(dest))    fail("Is a directory")
+  if (endsWith(dest, "/")) {                         # opened to read only for
+    close(step(file(dest, open = "rb", raw = TRUE))) # the system's reason
+    fail("Not a directory")
+  }
+  old  <- file.exists(dest)
+  if (old && file.access(dest, 2L) != 0L) fail("Permission denied")
+  dev  <- isTRUE(attr(dest, "device"))               # opened as reached
+  tmp  <- if (dev) as.vector(dest) else .tmpname(dest)
+  made <- FALSE                                      # tmp is ours to remove
+  con  <- NULL
+  on.exit({
+    if (! is.null(con)) try(close(con), silent = TRUE)
+    if (made) unlink(tmp)
+  })
+  con  <- step(file(tmp, open = if (dev) "wb" else "wxb", raw = TRUE))
+  made <- ! dev
+  if (made && old) {                                 # before any byte
+    mode <- file.mode(dest)
+    if (! is.na(mode) &&
+        ! isTRUE(step(Sys.chmod(tmp, mode, use_umask = FALSE)))) {
+      fail("cannot set the permissions of the temporary file")
     }
-  } else {                                           # read from the file
-    if (is.null(json_file)) {
-      json_file <- system.file("extdata", "classification.json",
-                               package = "rconvertu", mustWork = TRUE )
-    }
-    data <- jsonlite::read_json(json_file, simplifyVector = FALSE)
   }
-  if (! is.list(data)) {
-    stop("Mapping JSON must be a list of objects",  call. = FALSE)
+  step(.put(bytes, con))
+  step(flush(con))
+  c0   <- con
+  con  <- NULL
+  st   <- step(close(c0))
+  if (length(st) && ! identical(as.integer(st), 0L)) {
+    fail("problem closing connection")
   }
-  metadata       <- Filter(function(d) is.list(d) && (! is.null(d$metadata) ||
-                                                        ! is.null(d$sources)),
-                           data)
-  classification <- Filter(function(d) is.list(d) && (  is.null(d$metadata) &&
-                                                          is.null(d$sources)),
-                           data)
-  
-  # return metadata/sources or classification
-  if (isTRUE(info)         ) return(metadata      )
-  if (isTRUE(dump)         ) return(classification)
-  
-  # process arguments
-  if (!is.character(to) || length(to) != 1L || !nzchar(to)) {
-    stop("'to' must be a non-empty character(1)", call. = FALSE)
+  if (made && ! isTRUE(step(.rename(tmp, dest)))) {
+    fail("cannot rename the temporary file")
   }
-  if (length(text)     == 0) return(character())
-  if (is.character(text)) {
-  } else if (is.list(text) && length(text) > 0L &&
-             all(vapply(text, function(z) is.character(z) && length(z) == 1L,
-                        logical(1)))) {
-    text <- unlist(text, use.names = FALSE)
-  } else {
-    stop("'text' must be a character vector or a list of character(1)",
-         call. = FALSE)
-  }  
-  
-  # precompile patterns once: (*UCP) gives \w, \W and \s their Unicode
-  # meaning, as in Python; entries whose regex does not compile are skipped
-  compiled <- Filter(function(d) {
-    is.character(d[["regex"]]) && length(d[["regex"]]) == 1L              &&
-      nzchar(d[["regex"]]) && to %in% names(d)                             &&
-      isTRUE(tryCatch(suppressWarnings({
-        grepl(paste0("(*UCP)", d[["regex"]]), "", perl = TRUE); TRUE
-      }), error = function(e) FALSE))
-  }, classification)
-  text <- as.character(text)
-  if (length(compiled) == 0) return(text)
-
-  # convert compiled: match Unicode NFC (e + U+0301 as U+00E9) without outer
-  # whitespace, as Stata's pyconvertu and cconv do, and keep the original
-  # text for the unmatched case (NA stays NA); the first entry that matches
-  # wins
-  result <- text
-  t      <- .clean(text)
-  todo   <- ! is.na(t)
-  for (d in compiled) {
-    if (! any(todo)) break
-    i   <- which(todo)
-    hit <- grepl(paste0("(*UCP)", d[["regex"]]), t[i], perl = TRUE,
-                 ignore.case = TRUE)
-    if (! any(hit)) next
-    val <- d[[to]]
-    if (! is.null(val) && length(val) == 1L && ! is.na(val)) {
-      result[i[hit]] <- as.character(val)            # return converted text
-    }                                                # or original text
-    todo[i[hit]] <- FALSE
-  }
-  if (length(text) == 1) result[1] else result
+  made <- FALSE                                      # it is the file now
+  invisible(path)
 }
 
-#' @rdname cconv
-#' @export
-convertu       <- cconv                                # alias
+# The steps of .write.file() that tests replace to choose the temporary name
+# or inject a failure: the name of the temporary file for the destination
+# `dest` (".<name>.<random>.tmp" in its folder, <name> cut to 50 whole
+# characters, so that a name of up to 255 bytes leaves a valid name), write
+# the bytes to the connection, and rename the temporary file
+.tmpname <- function(dest) {
+  tempfile(paste0(".", substr(basename(dest), 1L, 50L), "."), dirname(dest),
+           ".tmp")
+}
+.put     <- function(bytes, con) writeBin(bytes, con)
+.rename  <- function(from, to)   file.rename(from, to)
+
+# The file that `path` names: a symbolic link is followed one link at a
+# time by its text (an absolute target replaces the path, and a relative one
+# is joined to the folder of the link as text: ".." is not resolved and a
+# final "/" is kept, so the system decides, e.g., that absent/../victim names
+# no file when `absent` does not exist) until a path that is not a link (or
+# does not exist); 40 links are followed, and NULL means more (e.g., a loop).
+# The path as given and the path after each link are first checked: an
+# existing file in a device folder (.devfolder()) ends the search, and the
+# result carries the attribute device = TRUE (written directly). On Windows,
+# Sys.readlink() gives "" (no links are followed), and no folder is one
+.link_target <- function(path) {
+  unix <- .Platform$OS.type == "unix"
+  for (i in 0:40) {
+    if (unix && file.exists(path) && .devfolder(path)) {
+      return(structure(path, device = TRUE))
+    }
+    to <- Sys.readlink(path)
+    if (is.na(to) || ! nzchar(to)) return(path)
+    path <- if (startsWith(to, "/")) to else file.path(dirname(path), to)
+  }
+  NULL
+}
+
+# TRUE if the folder that holds `path` has a real path (normalizePath(),
+# which follows links and resolves "..") that is /dev or /proc or under one
+# of them; FALSE also if it cannot be resolved
+.devfolder <- function(path) {
+  d <- tryCatch(normalizePath(dirname(path), mustWork = TRUE),
+                error = function(e) "")
+  grepl("^/(dev|proc)(/|$)", d)
+}
+
+# The reason of a condition of the writer, without R's prefixes that repeat
+# the paths: "cannot open file '...': " and "cannot rename file '...' to
+# '...', reason '...'"
+.reason <- function(cond) {
+  m <- sub("\\s+$", "", conditionMessage(cond))
+  m <- sub("^cannot open file '.*': ", "", m)
+  sub("^cannot rename file '.*' to '.*', reason '(.*)'$", "\\1", m)
+}
