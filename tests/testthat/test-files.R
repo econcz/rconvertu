@@ -247,7 +247,7 @@ test_that("a failure after the temporary file was written changes nothing", {
                        .rename = fail)
   expect_identical(seen$bytes, ref)
   expect_identical(seen$to, f)
-  expect_identical(dirname(seen$from), dir)
+  expect_identical(dirname(seen$from), dirname(f))
   expect_match(basename(seen$from), "^\\.x\\.json\\.[0-9a-f]+\\.tmp$")
   expect_identical(seen$files, basename(seen$from))
   expect_identical(files_in(dir), character())
