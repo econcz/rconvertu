@@ -2,7 +2,7 @@
 # The bundled classification: the ISO 3166-1 list (alpha-2, alpha-3 and
 # three-digit numeric codes, names in Russian, Czech, Chinese, English and
 # French), the same file as the default dictionary of Stata's pyconvertu 1.4.2
-# and cconv 1.1.3; Kosovo has no numeric code (an empty isoN). The regular
+# and cconv 1.1.2; Kosovo has no numeric code (an empty isoN). The regular
 # expressions recognize the codes and the English and French names (fields);
 # the Czech, Russian and Chinese names are output fields only
 fields  <- c("iso2", "iso3", "isoN", "name_en", "name_fr")

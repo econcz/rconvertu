@@ -1,7 +1,7 @@
 # rconvertu 1.2.0
 
 Version 1.2.0 brings `cconv()` in line with the Stata commands `pyconvertu`
-1.4.2 and `cconv` 1.1.3 and the Python package pyconvertu 1.2.0, and ships
+1.4.2 and `cconv` 1.1.2 and the Python package pyconvertu 1.2.0, and ships
 their default classification. The preparation of version 1.2.0 — code
 changes, tests, and documentation — was assisted by Claude (Anthropic), an AI
 assistant.

@@ -4,7 +4,7 @@
 
 Every input is matched in Unicode normalization form C (NFC) and without leading or trailing whitespace; the first record whose regular expression matches wins, and an input that matches nothing is returned unchanged (see [How Matching Works](#how-matching-works) and [Limitations](#limitations)).
 
-Version 1.2.0 of rconvertu corresponds to version 1.2.0 of the Python package [pyconvertu](https://pypi.org/project/pyconvertu/), version 1.0.0 of the Julia package `ConvertU.jl`, version 1.0.0 of the MATLAB package `mconvertu`, and Stata's [`pyconvertu`](https://github.com/econcz/stata-pyconvertu) 1.4.2 and [`cconv`](https://github.com/econcz/stata-cconv) 1.1.3: all six share the bundled classification and give the same results on its codes and English and French names (see [Correspondence with Other Versions](#correspondence-with-other-versions)); the [R-specific differences](#r-specific-differences) are listed below. Changes between versions are listed in [NEWS.md](NEWS.md).
+Version 1.2.0 of rconvertu corresponds to version 1.2.0 of the Python package [pyconvertu](https://pypi.org/project/pyconvertu/), version 1.0.0 of the Julia package `ConvertU.jl`, version 1.0.0 of the MATLAB package `mconvertu`, and Stata's [`pyconvertu`](https://github.com/econcz/stata-pyconvertu) 1.4.2 and [`cconv`](https://github.com/econcz/stata-cconv) 1.1.2: all six share the bundled classification and give the same results on its codes and English and French names (see [Correspondence with Other Versions](#correspondence-with-other-versions)); the [R-specific differences](#r-specific-differences) are listed below. Changes between versions are listed in [NEWS.md](NEWS.md).
 
 ## Contents
 
@@ -481,7 +481,7 @@ An input that matches nothing is not an error and is returned unchanged, and a r
 
 ## Correspondence with Other Versions
 
-| Feature | Python (pyconvertu 1.2.0) | R (rconvertu 1.2.0) | Julia (ConvertU.jl 1.0.0) | MATLAB (mconvertu 1.0.0) | Stata (`pyconvertu` 1.4.2 / `cconv` 1.1.3) |
+| Feature | Python (pyconvertu 1.2.0) | R (rconvertu 1.2.0) | Julia (ConvertU.jl 1.0.0) | MATLAB (mconvertu 1.0.0) | Stata (`pyconvertu` 1.4.2 / `cconv` 1.1.2) |
 |---|---|---|---|---|---|
 | convert | `cconv(to=, text=)` | `cconv(to =, text =)` | `cconv(to =, text =)` | `convertu.cconv('to', …, 'text', …)` | `pyconvertu var, to() generate()` / `replace` / `print` (`cconv` alike) |
 | metadata and sources | `info=True` | `info = TRUE` | `info = true` | `'info', true` | `__info` |
@@ -511,7 +511,7 @@ rconvertu 1.2.0 gives the same results as pyconvertu 1.2.0 on the bundled classi
 
 ## What's New in 1.2.0
 
-Version 1.2.0 brings `cconv()` in line with Stata's `pyconvertu` 1.4.2 and `cconv` 1.1.3 and the Python package pyconvertu 1.2.0 and ships their default classification; the full list of changes is in [NEWS.md](NEWS.md).
+Version 1.2.0 brings `cconv()` in line with Stata's `pyconvertu` 1.4.2 and `cconv` 1.1.2 and the Python package pyconvertu 1.2.0 and ships their default classification; the full list of changes is in [NEWS.md](NEWS.md).
 
 - Every input is matched in NFC and without outer whitespace, and the patterns are matched with Unicode `\w`, `\W`, and `\s` (`(*UCP)`), so an accented letter no longer counts as `\W`. New dependency: utf8.
 - The bundled classification is the current ISO 3166-1 list with names in English, French, Czech, Russian, and Chinese, and with three-digit numeric codes as text.

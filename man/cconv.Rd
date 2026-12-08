@@ -193,7 +193,7 @@ returned by \code{info = TRUE}.
 Version 1.2.0 of \pkg{rconvertu} corresponds to version 1.2.0 of the
 Python package \pkg{pyconvertu}, version 1.0.0 of the Julia package
 \pkg{ConvertU.jl}, version 1.0.0 of the MATLAB package \pkg{mconvertu},
-and Stata's \code{pyconvertu} 1.4.2 and \code{cconv} 1.1.3: all six share
+and Stata's \code{pyconvertu} 1.4.2 and \code{cconv} 1.1.2: all six share
 the bundled classification and give the same results on its codes and
 English and French names.
 }
