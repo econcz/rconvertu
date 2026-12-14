@@ -23,16 +23,19 @@
 #'     followed by U+0301) and padding therefore give the same result as the
 #'     composed, trimmed text.
 #'   \item \strong{Patterns.} Every record with a non-empty \code{regex} and
-#'     the field \code{to} is checked once: Python's named characters
+#'     the field \code{to} is checked: Python's named characters
 #'     \code{\\N{NAME}} are translated to \code{\\x{HHHH}}, and a pattern
 #'     that PCRE cannot compile (or with a name it does not know) is
 #'     skipped, as are a \code{null} or \code{NA} pattern and elements that
 #'     are not named lists. The others are matched by
 #'     \code{grepl(perl = TRUE, ignore.case = TRUE)} with the prefix
-#'     \code{(*UCP)}, which gives \code{\\w}, \code{\\W}, and \code{\\s}
-#'     their Unicode meaning (with the character classes and case folds of
-#'     the installed PCRE, which are not identical to Python's), and without
-#'     a multiline flag, so \code{^} and \code{$} anchor the whole input.
+#'     \code{(*UTF)(*UCP)} for UTF-8 and Unicode character properties.
+#'     Without a multiline flag, \code{^} and \code{$} anchor the whole
+#'     input. As in Python,
+#'     a case-insensitive \code{i} matches \code{I}, \code{i}, \code{İ}
+#'     and \code{ı}. Use \code{(?-i:İ)} to require the dotted capital.
+#'     A word character (\code{\\w}) is a letter, a number, or an underscore.
+#'     A combining dot (U+0307) left after NFC is not a word character.
 #'   \item \strong{First match wins.} The records are tried in the order of
 #'     the classification; the value of the field \code{to} of the first
 #'     record whose pattern matches (a zero-width match counts) is returned
@@ -91,10 +94,10 @@
 #' \emph{Japon}). The metadata describe the fields, and the seven sources are
 #' returned by \code{info = TRUE}.
 #'
-#' Version 1.2.0 of \pkg{rconvertu} corresponds to version 1.2.0 of the
-#' Python package \pkg{pyconvertu}, version 1.0.0 of the Julia package
-#' \pkg{ConvertU.jl}, version 1.0.0 of the MATLAB package \pkg{mconvertu},
-#' and Stata's \code{pyconvertu} 1.4.2 and \code{cconv} 1.1.2: all six share
+#' Version 1.2.2 of \pkg{rconvertu} corresponds to version 1.2.2 of the
+#' Python package \pkg{pyconvertu}, version 1.0.2 of the Julia package
+#' \pkg{ConvertU.jl}, version 1.1.2 of the MATLAB package \pkg{mconvertu},
+#' and Stata's \code{pyconvertu} 1.4.4 and \code{cconv} 1.1.4: all six share
 #' the bundled classification and give the same results on its codes and
 #' English and French names.
 #'
@@ -209,10 +212,11 @@
 #'     character such as \code{\\N{LATIN SMALL LETTER E WITH ACUTE}} works
 #'     in every version for Latin, Greek, and Cyrillic letters and for
 #'     punctuation, currency, and letterlike symbols. Even this subset leaves
-#'     differences: the engines disagree on whether some characters are word
-#'     characters (\code{\\w}), e.g., a lone combining accent (U+0301) or
-#'     \code{²}, and on special case folds (ICU matches \code{ß} with
-#'     \code{ss}), so test unusual input in each version you use.
+#'     differences: Unicode versions can differ on newly assigned letters
+#'     and the engines disagree on special case folds (ICU matches \code{ß}
+#'     with \code{ss}), so test unusual input in each version you use. Write
+#'     \code{[iIİı]} to match all four forms even in versions where a
+#'     case-insensitive \code{i} matches only the two ASCII letters.
 #' }
 #' A classification file must be UTF-8; \code{NaN} and \code{Infinity},
 #' which are not JSON, are refused when reading and writing; and a key
@@ -362,7 +366,16 @@
 #'     \code{cconv}), and MATLAB's \code{regexp}, e.g., \code{\\b},
 #'     \code{\\u} escapes, word characters, or special case folds; the
 #'     portable subset of \emph{The classification format} avoids most of
-#'     these differences.
+#'     these differences. A backreference uses the case setting where it
+#'     occurs. Thus \code{(i)\\1} matches \code{iİ}, but
+#'     \code{(i)(?-i:\\1)} does not. NFC applies to the input, not the
+#'     pattern. In an ASCII-only backreference, \code{A} and \code{a}
+#'     compare equal under case-insensitive matching, but \code{é} and
+#'     \code{É} do not. If a separate group requires exact case, PCRE may
+#'     still fold non-ASCII letters in a capture that is not recognized as
+#'     a single character. For example, an optional capture may be
+#'     empty or one character. Prefer explicit alternatives when
+#'     exact and ASCII-only groups must be combined.
 #'   \item \strong{R strings.} A classification file whose strings hold NUL
 #'     cannot be read in R (see \emph{Warnings and troubleshooting}).
 #' }
@@ -417,6 +430,16 @@
 #' print(cconv(data = regions, to = "region",
 #'             text = c("Czechia", "AF", "Atlantis")))
 #'
+#' # distinguish the dotted capital before the general rule matches it
+#' cities <- list(
+#'   list(regex = "^(?-i:\u0130)stanbul$", label = "dotted"),
+#'   list(regex = "^istanbul$", label = "other"),
+#'   list(metadata = list(label = "Initial")),
+#'   list(sources = list("Example"))
+#' )
+#' text <- c("\u0130stanbul", "Istanbul", "istanbul", "\u0131stanbul")
+#' print(cconv(data = cities, to = "label", text = text))
+#'
 #' # writing and reading a classification file
 #' f       <- file.path(tempdir(), "regions.json")
 #' cconv(data = regions, json_file = f)
@@ -461,11 +484,11 @@ cconv          <- function(data = NULL, json_file = NULL, info = FALSE,
   }
   if (length(text)     == 0) return(character())
   text <- .text(text)                                # NA kept
+  t    <- .clean(text)
 
-  # precompile patterns once (\N{NAME} as \x{HHHH}; (*UCP) gives \w, \W,
-  # and \s their Unicode meaning, as in Python); records whose regex is not
-  # a non-empty string or does not compile are skipped; a key repeated in a
-  # record keeps its last value
+  # prepare patterns (\N{NAME} as \x{HHHH}; Unicode case and word rules
+  # as in Python); skip empty, non-string, and invalid patterns. A key
+  # repeated in a record keeps its last value.
   compiled <- list()
   for (d in classification) {                        # a record: a named list
     k <- names(d)
@@ -485,13 +508,18 @@ cconv          <- function(data = NULL, json_file = NULL, info = FALSE,
   # wins; an input that PCRE cannot finish matching against a pattern (match
   # limit exceeded) does not match it, with one warning per call
   result <- text
-  t      <- .clean(text)
   todo   <- ! is.na(t)
   limit  <- rep(FALSE, length(t))
   for (d in compiled) {
     if (! any(todo)) break
     i   <- which(todo)
-    hit <- .match(d[[1L]], t[i], function(k) limit[i[k]] <<- TRUE)
+    p   <- d[[1L]]$pattern
+    x   <- t[i]
+    if (d[[1L]]$refs) {
+      if (d[[1L]]$lower) x <- .map_scalars(x, 65:90, 97:122)
+      x <- .recode(x)
+    }
+    hit <- .match(p, x, function(k) limit[i[k]] <<- TRUE)
     if (! any(hit)) next
     val <- d[[2L]]
     if (! is.null(val) && length(val) == 1L && ! is.na(val)) {
@@ -667,17 +695,303 @@ convertu       <- cconv                                # alias
   enc2utf8(t)
 }
 
-# A pattern as PCRE runs it: \N{NAME} as \x{HHHH} (.named()) and the prefix
-# (*UCP), and (*UTF) if a name was translated (R uses PCRE's UTF mode only
-# for non-ASCII text, and \x{HHHH} above \x{ff} needs it); NULL if the
-# pattern is invalid (an unknown name) or does not compile
+# Compile the same pattern for a single value and for any batch containing
+# it. Both translated names and case folds can require UTF mode.
 .pattern <- function(regex) {
-  p <- .named(regex)
+  p <- .named(.comments(regex))
   if (is.null(p)) return(NULL)
-  p <- paste0(if (! identical(p, regex)) "(*UTF)", "(*UCP)", p)
-  ok <- tryCatch(suppressWarnings({ grepl(p, "", perl = TRUE); TRUE }),
-                 error = function(e) FALSE)
-  if (ok) p else NULL
+  # Check before expanding i: the closing bracket in the expansion must
+  # not turn an invalid pattern such as "[i" into a valid character class.
+  prefix <- "(*UTF)(*UCP)"
+  orig   <- paste0(prefix, p)
+  if (! .compiles(orig)) return(NULL)
+  tokens <- gregexpr(.token, p, perl = TRUE)
+  tok <- regmatches(p, tokens)[[1L]]
+  refs <- any(grepl(.reference, tok, perl = TRUE))
+  # When the whole rule ignores case, an ASCII reference is an exact
+  # comparison on a copy with just A-Z lowered. This works for variable
+  # lengths too. Preserve the case of the input if any scope needs it.
+  lower <- refs && any(grepl("^\\(\\?[imsx]*a", tok)) &&
+    ! any(grepl("^\\(\\?[a-zA-Z]*-[a-zA-Z]*i", tok))
+  folded <- paste0(prefix, .translate(p, tokens, tok, refs, lower))
+  if (! identical(folded, orig) && ! .compiles(folded)) {
+    return(list(pattern = orig, refs = FALSE))
+  }
+  list(pattern = folded, refs = refs, lower = lower)
+}
+
+.compiles <- function(p) {
+  tryCatch(suppressWarnings({
+    grepl(p, "", perl = TRUE, ignore.case = TRUE)
+    TRUE
+  }), error = function(e) FALSE)
+}
+
+# Python's \w is a letter, a number, or _. PCRE 10.43 and later also count
+# nonspacing marks (e.g., the dot in i + U+0307) and other connectors.
+# A boundary is a word character on exactly one side of the current point.
+.word   <- "[\\p{L}\\p{N}_]"
+.other  <- "[^\\p{L}\\p{N}_]"
+.edge   <- paste0("(?(?<=", .word, ")(?!", .word, ")|(?=", .word, "))")
+.all_i  <- "[Ii\u0130\u0131]"
+
+# A numbered reference has at most two digits. \101 is the letter A,
+# even in an ASCII scope that also contains a real reference.
+.reference <- r"(^(?:\\[1-9][0-9]?$|\(\?P=))"
+
+# Take classes, escapes and group headers whole. In particular, an escaped
+# hash, a hash in a class and the hash in (?#...) do not start a line comment.
+# Use the same Unicode word syntax for group names as for compilation.
+# Otherwise the tokenizer can mistake a name such as σ for a literal.
+.token <- paste0("(*UCP)",
+  r"((?s)\[\^?\]?(?:\\.|\[:[^]:]+:\]|[^]\\])*\]|)",
+  r"(\\(?:Q.*?(?:\\E|$)|[pPgkN]\{[^}]*\}|[gk]<[^>]*>|)",
+  r"(x(?:\{[[:xdigit:]]+\}|[[:xdigit:]]{2})|[0-7]{3}|[1-9][0-9]|.)|)",
+  r"(\(\?(?:#(?:\\.|[^\\)])*\)|P=[^)]*\)|P?<\w+>|'\w+'|\(\w+\)|)",
+  r"([a-zA-Z-]+[:)])|[()#IiKkSs]|[^\x00-\x7f])")
+
+# In verbose mode discard comments before reading names or case flags.
+# Resume scanning at the newline: a stray [ in the comment must not take
+# a closing bracket from the next line.
+.comments <- function(p) {
+  if (! grepl("#", p, fixed = TRUE)) return(p)
+  verbose <- FALSE
+  out <- ""
+  repeat {
+    m <- regexpr(.token, p, perl = TRUE)
+    if (m < 0L) return(paste0(out, p))
+    x <- regmatches(p, m)
+    out <- paste0(out, substr(p, 1L, m - 1L))
+    p <- substring(p, m + attr(m, "match.length"))
+    if (startsWith(x, "(?#")) {
+      x <- "(?#)"                # leave a separator, not names or flags
+    } else if (x == "#" && verbose[1L]) {
+      p <- sub(r"((?s)^(?:\\.|[^\\\n])*)", "", p, perl = TRUE)
+      next
+    }
+    if (startsWith(x, "(")) {
+      if (! endsWith(x, ")") || startsWith(x, "(?(")) {
+        verbose <- c(verbose[1L], verbose)
+      }
+      if (grepl("^\\(\\?[a-zA-Z-]*x[a-zA-Z-]*[:)]$", x)) {
+        verbose[1L] <- ! grepl("-.*x", x)
+      }
+    } else if (x == ")" && length(verbose) > 1L) {
+      verbose <- verbose[-1L]
+    }
+    out <- paste0(out, x)
+  }
+}
+
+# Python's re.I treats I, i, U+0130 and U+0131 as one set. Expand the
+# pattern rather than folding the input: a negated class must exclude all
+# four forms, and (?-i:...) must still see the original spelling.
+.translate <- function(p, m, tok, refs, lower) {
+  # In an ASCII scope PCRE supplies the word classes and boundaries.
+  fold  <- TRUE
+  ascii <- FALSE
+  # For one-character captures, compare non-ASCII letters exactly in
+  # ASCII mode. PCRE's r only separates ASCII from non-ASCII.
+  one <- if (refs && !lower) .unit_refs(p) else character()
+  for (k in seq_along(tok)) {
+    x <- tok[k]
+    if (lower && ascii[1L] && grepl(.reference, x, perl = TRUE)) {
+      tok[k] <- paste0("(?-i:", x, ")")
+    } else if (refs && ascii[1L] && x %in% one) {
+      tok[k] <- paste0("(?:(?=[\\x00-\\x7f])", x, "|(?-i:", x, "))")
+    } else if (startsWith(x, "(")) {
+      if (! endsWith(x, ")") || startsWith(x, "(?(")) {
+        fold <- c(fold[1L], fold)
+        ascii <- c(ascii[1L], ascii)
+      }
+      if (grepl("^\\(\\?[a-zA-Z-]+[:)]$", x)) {
+        if (grepl("-.*i", x)) fold[1L] <- FALSE else
+        if (grepl("i", x))    fold[1L] <- TRUE
+        if (grepl("a", x)) {
+          ascii[1L] <- ! grepl("-.*a", x)
+          # PCRE's r also prevents, e.g., long s matching ASCII [a-z].
+          if (grepl("^\\(\\?[imsx]*a[imsx]*(-[imsx]+)?[:)]$", x)) {
+            tok[k] <- sub("a", "ar", x, fixed = TRUE)
+          }
+        }
+      }
+    } else if (x == ")") {
+      fold <- fold[-1L]
+      ascii <- ascii[-1L]
+      if (! length(fold)) return(p)                  # unbalanced pattern
+    } else if ((refs || ascii[1L]) &&
+               (x %in% c("s", "S", "i", "I", "k", "K") ||
+                startsWith(x, "[") || grepl(.atom, x, perl = TRUE))) {
+      # NFC applies only to subjects. Even a bare literal can be a
+      # destination of the matching alphabet, so guard it like a class.
+      if (ascii[1L] && fold[1L]) {
+        # Keep the exact branch off ASCII letters even for negated sets.
+        x <- paste0("(?:(?=[\\x00-\\x7f])", x,
+                    "|(?![\\x00-\\x7f])(?-i:", x, "))")
+      } else if (! ascii[1L]) {
+        x <- .fold_class(x, fold[1L])
+      }
+      tok[k] <- if (refs) .ref_class(x, fold[1L], ascii[1L]) else x
+    } else if (x == "\\B") {
+      # Python 3.12 requires text on at least one side of a nonboundary.
+      edge <- if (ascii[1L]) "\\b" else .edge
+      tok[k] <- paste0("(?!\\A\\z)(?!", edge, ")")
+    } else if (ascii[1L]) {
+      next
+    } else if (startsWith(x, "[")) {
+      tok[k] <- .fold_class(x, fold[1L])
+    } else if (fold[1L] && x %in% c("I", "i", "\u0130", "\u0131")) {
+      tok[k] <- .all_i
+    } else if (fold[1L] && grepl("^\\\\(x|[01][0-7]{2})", x)) {
+      tok[k] <- .fold_class(x, TRUE)
+    } else {
+      tok[k] <- switch(x, "\\w" = .word, "\\W" = .other, "\\b" = .edge, x)
+    }
+  }
+  regmatches(p, m) <- list(tok)
+  p
+}
+
+.atom <- r"(^\\(?:x|[0-7]{3})|[^\x00-\x7f])"
+
+# Complete the translation lexer with structural group headers, repeats
+# and ordinary characters. Only the width pass needs every literal.
+.width_token <- paste0("(*UCP)(?s)",
+  r"(\(\?(?:[>=!:]|<[=!])|(?:\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]*)\}|[*+?])[?+]?|)",
+  substring(.token, nchar("(*UCP)(?s)") + 1L), "|.")
+
+# A frame keeps the sum before the last atom, the atom a repeat can
+# modify, and a common width for earlier alternatives. 2 means either
+# unknown or at least two. Never infer a unit from an unequal branch.
+.unit_refs <- function(p) {
+  tokens <- regmatches(p, gregexpr(.width_token, p, perl = TRUE))[[1L]]
+  size <- length(tokens) + 1L
+  head <- last <- id <- integer(size)
+  alt <- rep.int(-1L, size)
+  verbose <- assertion <- logical(size)
+  label <- character(size)
+  known <- list()
+  d <- 1L
+  n <- 0L
+  for (x in tokens) {
+    if (verbose[d] && x %in% c(" ", "\t", "\n", "\r", "\f", "\v")) next
+    if (startsWith(x, "(?#")) next
+    if (x == "|") {
+      a <- min(2L, head[d] + last[d])
+      alt[d] <- if (alt[d] < 0L || alt[d] == a) a else 2L
+      head[d] <- last[d] <- 0L
+      next
+    }
+    if (grepl(.reference, x, perl = TRUE)) {
+      a <- known[[x]]
+      if (is.null(a)) a <- 2L
+    } else if (startsWith(x, "(")) {
+      if (!endsWith(x, ")") || startsWith(x, "(?(")) {
+        d <- d + 1L
+        head[d] <- last[d] <- id[d] <- 0L
+        alt[d] <- -1L
+        verbose[d] <- verbose[d - 1L]
+        assertion[d] <- x %in% c("(?=", "(?!", "(?<=", "(?<!")
+        if (x == "(" || startsWith(x, "(?P<")) {
+          n <- n + 1L
+          id[d] <- n
+          label[d] <- if (x == "(") "" else substr(x, 5L, nchar(x) - 1L)
+        }
+      }
+      if (grepl("^\\(\\?[a-zA-Z-]*x[a-zA-Z-]*[:)]$", x))
+        verbose[d] <- !grepl("-.*x", x)
+      next
+    } else if (x == ")") {
+      if (d == 1L) return(character())
+      a <- min(2L, head[d] + last[d])
+      if (alt[d] >= 0L && alt[d] != a) a <- 2L
+      if (assertion[d]) a <- 0L
+      if (id[d] > 0L) {
+        known[[paste0("\\", id[d])]] <- a
+        if (nzchar(label[d])) known[[paste0("(?P=", label[d], ")")]] <- a
+      }
+      d <- d - 1L
+    } else if (grepl(r"(^([?*+]|\{[0-9,]+\}))", x, perl = TRUE)) {
+      if (grepl(r"(^\{(?:0+|0*,0+)\})", x, perl = TRUE)) {
+        last[d] <- 0L
+      } else if (last[d] != 0L &&
+                 !grepl(r"(^\{0*1(?:,0*1)?\})", x, perl = TRUE)) {
+        last[d] <- 2L
+      }
+      next
+    } else {
+      a <- if (x %in% c("^", "$", "\\A", "\\b", "\\B", "\\Z")) 0L else 1L
+    }
+    head[d] <- min(2L, head[d] + last[d])
+    last[d] <- a
+  }
+  names(known)[vapply(known, identical, logical(1L), 1L)]
+}
+
+# A Python backreference equates I, i and U+0130, not U+0131. PCRE has
+# that three-way relationship for K, k and the Kelvin sign. Swap the two
+# alphabets on a matching copy. Keep letters with distinct simple lowercase
+# forms (long s, final sigma, micro sign, etc.) distinct in references.
+# Use NFC-excluded letters for letters, including the long-s-t ligature.
+# U+0345 needs a nonword mark (U+0340), not a letter, to preserve \b.
+# The engine can then use the flags at each reference, including exact
+# spelling and ASCII-only folding, even when the capture used other flags.
+.variants <- c(383, 962, 181, 976, 977, 981, 982, 1008, 1009, 1013,
+               7296:7304, 7835, 0xfb05)
+.from <- paste0("Ii\u0130Kk\u0345", intToUtf8(.variants))
+.into <- paste0("Kk\u212aIi\u0340", intToUtf8(0xf900 + seq_along(.variants)))
+# chartr uses the system wide-character conversion, which can reject
+# U+FFFE and U+FFFF even in valid UTF-8. Work with Unicode scalars only.
+.map_scalars <- function(x, from, into) {
+  vapply(x, function(s) {
+    if (is.na(s)) return(s)
+    u <- utf8ToInt(s)
+    j <- match(u, from, nomatch = 0L)
+    if (!any(j > 0L)) return(s)
+    u[j > 0L] <- into[j]
+    intToUtf8(u)
+  }, character(1L), USE.NAMES = FALSE)
+}
+.recode <- function(x) .map_scalars(x, utf8ToInt(.from), utf8ToInt(.into))
+
+# Preserve class membership, including ranges, without moving endpoints.
+.ref_class <- function(x, fold, ascii) {
+  letters <- strsplit(.from, "", fixed = TRUE)[[1L]]
+  flags <- if (ascii) "(?ar)" else ""
+  hits <- grepl(paste0("(*UTF)(*UCP)", flags, x), letters,
+                perl = TRUE, ignore.case = fold)
+  other <- paste0("(?!(?-i:[", .into, "]))", x)
+  if (! any(hits)) return(paste0("(?:", other, ")"))
+  include <- paste0(.recode(letters[hits]), collapse = "")
+  paste0("(?:(?-i:[", include, "])|", other, ")")
+}
+
+# A class or an escaped code point. Ask PCRE about ranges and escapes
+# rather than parsing their endpoints. Only a class that separates the
+# four forms of i needs extending, or restricting if negated.
+.fold_class <- function(x, fold) {
+  neg <- startsWith(x, "[^")
+  if (startsWith(x, "[") && grepl("\\\\[wW]", x)) {
+    m <- gregexpr("\\\\.", x, perl = TRUE)
+    e <- regmatches(x, m)[[1L]]
+    e[e == "\\w"] <- "\\p{L}\\p{N}_"
+    regmatches(x, m) <- list(e)
+    # PCRE's \W is a subset of Python's. Keep the original class intact
+    # (a hyphen or closing bracket can depend on its position).
+    if ("\\W" %in% e) {
+      x <- if (neg) paste0("(?:(?=", .word, ")", x, ")") else
+                    paste0("(?>", .other, "|", x, ")")
+    }
+  }
+  if (! fold) return(x)
+  probe <- paste0("(*UTF)(*UCP)", x)
+  forms <- c("I", "i", "\u0130", "\u0131")
+  hit   <- tryCatch(suppressWarnings(grepl(probe, forms, perl = TRUE,
+                                            ignore.case = TRUE)),
+                    error = function(e) FALSE)
+  if (! any(hit) || all(hit)) return(x)
+  if (neg) paste0("(?:(?!", .all_i, ")", x, ")") else
+           paste0("(?>", .all_i, "|", x, ")")
 }
 
 # Python's named character \N{NAME} as \x{HHHH}, with the table of mconvertu
@@ -693,7 +1007,10 @@ convertu       <- cconv                                # alias
   n   <- startsWith(tok, "\\N")
   if (! any(n)) return(p)
   if (! all(endsWith(tok[n], "}"))) return(NULL)
-  cp  <- .names()[toupper(trimws(substr(tok[n], 4L, nchar(tok[n]) - 1L)))]
+  # Unicode names use ASCII, even in a locale that uppercases i to U+0130.
+  key <- trimws(substr(tok[n], 4L, nchar(tok[n]) - 1L))
+  cp  <- .names()[chartr("abcdefghijklmnopqrstuvwxyz",
+                         "ABCDEFGHIJKLMNOPQRSTUVWXYZ", key)]
   if (anyNA(cp)) return(NULL)
   tok[n] <- sprintf("\\x{%X}", cp)
   regmatches(p, m) <- list(tok)

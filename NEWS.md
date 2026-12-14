@@ -1,3 +1,40 @@
+# rconvertu 1.2.2
+
+* Preserve noncharacters when copying text for comparisons. Count zero
+  repetitions and assertions correctly in single-character captures.
+
+* An ASCII-only backreference compares non-ASCII letters exactly even
+  after a lazy, possessive or zero-padded exact repeat. For example,
+  `^(é{1}?)(?a:\1)$` rejects `éÉ`. In a wholly case-insensitive rule,
+  the comparison also works for captures of variable length.
+* `\B` no longer matches an empty or whitespace-only input after trimming,
+  consistent with Python 3.12.
+* An ASCII-only backreference now compares a captured non-ASCII letter
+  exactly when the pattern spells it by name. For example,
+  `^(\N{LATIN SMALL LETTER E WITH ACUTE})(?a:\1)$` accepts `éé` but
+  rejects `éÉ`. This also works for single-character alternatives
+  inside a group repeated exactly once.
+* Non-ASCII capture names are kept intact. For example, `^(?P<σ>.)(?P=σ)$`
+  matches `iİ` but not `ſs`, just as `^(.)\1$` does.
+* Backreferences distinguish the combining mark U+0345 from Greek iota and
+  the two ligatures U+FB05 and U+FB06 from each other. A three-digit octal
+  escape counts as one character for an ASCII-only reference.
+* Case-insensitive patterns now match `I`, `i`, `İ`, and `ı` as in pyconvertu.
+  For example, `Guinea-Bİssau` now gives `GNB` instead of `GIN`. Use
+  `(?-i:İ)` to require the dotted capital.
+* A combining dot left after NFC no longer counts as a word character on
+  newer versions of PCRE. Unicode character names are looked up the same way
+  in Turkish and English locales.
+* The translation of a pattern is independent of the other inputs. In
+  verbose mode (`(?x)`), parentheses in line comments do not change the
+  case setting. ASCII groups use PCRE's ASCII classes where available.
+* Inline comments cannot change flags or introduce a character name.
+  A backreference uses its own case setting. For example, `^(?a:(i))\1$`
+  matches `iİ`, while `^(i)(?-i:\1)$` does not.
+* Literal characters in a rule with a backreference keep their original
+  meaning. For example, `^(更)\1$` (U+F901) cannot match `ſſ` (long s).
+  A reference distinguishes `Σς` from `Σσ` as in Python.
+
 # rconvertu 1.2.0
 
 Version 1.2.0 brings `cconv()` in line with the Stata commands `pyconvertu`

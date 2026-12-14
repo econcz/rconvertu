@@ -122,16 +122,19 @@ matches wins, and an input that matches nothing is returned unchanged.
     followed by U+0301) and padding therefore give the same result as the
     composed, trimmed text.
   \item \strong{Patterns.} Every record with a non-empty \code{regex} and
-    the field \code{to} is checked once: Python's named characters
+    the field \code{to} is checked: Python's named characters
     \code{\\N{NAME}} are translated to \code{\\x{HHHH}}, and a pattern
     that PCRE cannot compile (or with a name it does not know) is
     skipped, as are a \code{null} or \code{NA} pattern and elements that
     are not named lists. The others are matched by
     \code{grepl(perl = TRUE, ignore.case = TRUE)} with the prefix
-    \code{(*UCP)}, which gives \code{\\w}, \code{\\W}, and \code{\\s}
-    their Unicode meaning (with the character classes and case folds of
-    the installed PCRE, which are not identical to Python's), and without
-    a multiline flag, so \code{^} and \code{$} anchor the whole input.
+    \code{(*UTF)(*UCP)} for UTF-8 and Unicode character properties.
+    Without a multiline flag, \code{^} and \code{$} anchor the whole
+    input. As in Python,
+    a case-insensitive \code{i} matches \code{I}, \code{i}, \code{İ}
+    and \code{ı}. Use \code{(?-i:İ)} to require the dotted capital.
+    A word character (\code{\\w}) is a letter, a number, or an underscore.
+    A combining dot (U+0307) left after NFC is not a word character.
   \item \strong{First match wins.} The records are tried in the order of
     the classification; the value of the field \code{to} of the first
     record whose pattern matches (a zero-width match counts) is returned
@@ -190,10 +193,10 @@ to its own record, e.g., \emph{Japonsko} through the pattern for
 \emph{Japon}). The metadata describe the fields, and the seven sources are
 returned by \code{info = TRUE}.
 
-Version 1.2.0 of \pkg{rconvertu} corresponds to version 1.2.0 of the
-Python package \pkg{pyconvertu}, version 1.0.0 of the Julia package
-\pkg{ConvertU.jl}, version 1.0.0 of the MATLAB package \pkg{mconvertu},
-and Stata's \code{pyconvertu} 1.4.2 and \code{cconv} 1.1.2: all six share
+Version 1.2.2 of \pkg{rconvertu} corresponds to version 1.2.2 of the
+Python package \pkg{pyconvertu}, version 1.0.2 of the Julia package
+\pkg{ConvertU.jl}, version 1.1.2 of the MATLAB package \pkg{mconvertu},
+and Stata's \code{pyconvertu} 1.4.4 and \code{cconv} 1.1.4: all six share
 the bundled classification and give the same results on its codes and
 English and French names.
 }
@@ -234,10 +237,11 @@ list(
     character such as \code{\\N{LATIN SMALL LETTER E WITH ACUTE}} works
     in every version for Latin, Greek, and Cyrillic letters and for
     punctuation, currency, and letterlike symbols. Even this subset leaves
-    differences: the engines disagree on whether some characters are word
-    characters (\code{\\w}), e.g., a lone combining accent (U+0301) or
-    \code{²}, and on special case folds (ICU matches \code{ß} with
-    \code{ss}), so test unusual input in each version you use.
+    differences: Unicode versions can differ on newly assigned letters
+    and the engines disagree on special case folds (ICU matches \code{ß}
+    with \code{ss}), so test unusual input in each version you use. Write
+    \code{[iIİı]} to match all four forms even in versions where a
+    case-insensitive \code{i} matches only the two ASCII letters.
 }
 A classification file must be UTF-8; \code{NaN} and \code{Infinity},
 which are not JSON, are refused when reading and writing; and a key
@@ -391,7 +395,16 @@ the message and its cause and remedy.
     \code{cconv}), and MATLAB's \code{regexp}, e.g., \code{\\b},
     \code{\\u} escapes, word characters, or special case folds; the
     portable subset of \emph{The classification format} avoids most of
-    these differences.
+    these differences. A backreference uses the case setting where it
+    occurs. Thus \code{(i)\\1} matches \code{iİ}, but
+    \code{(i)(?-i:\\1)} does not. NFC applies to the input, not the
+    pattern. In an ASCII-only backreference, \code{A} and \code{a}
+    compare equal under case-insensitive matching, but \code{é} and
+    \code{É} do not. If a separate group requires exact case, PCRE may
+    still fold non-ASCII letters in a capture that is not recognized as
+    a single character. For example, an optional capture may be
+    empty or one character. Prefer explicit alternatives when
+    exact and ASCII-only groups must be combined.
   \item \strong{R strings.} A classification file whose strings hold NUL
     cannot be read in R (see \emph{Warnings and troubleshooting}).
 }
@@ -443,6 +456,16 @@ regions <- list(
 )
 print(cconv(data = regions, to = "region",
             text = c("Czechia", "AF", "Atlantis")))
+
+# distinguish the dotted capital before the general rule matches it
+cities <- list(
+  list(regex = "^(?-i:\u0130)stanbul$", label = "dotted"),
+  list(regex = "^istanbul$", label = "other"),
+  list(metadata = list(label = "Initial")),
+  list(sources = list("Example"))
+)
+text <- c("\u0130stanbul", "Istanbul", "istanbul", "\u0131stanbul")
+print(cconv(data = cities, to = "label", text = text))
 
 # writing and reading a classification file
 f       <- file.path(tempdir(), "regions.json")

@@ -1,8 +1,8 @@
 # tests/testthat/test-convert.R
 # The bundled classification: the ISO 3166-1 list (alpha-2, alpha-3 and
 # three-digit numeric codes, names in Russian, Czech, Chinese, English and
-# French), the same file as the default dictionary of Stata's pyconvertu 1.4.2
-# and cconv 1.1.2; Kosovo has no numeric code (an empty isoN). The regular
+# French), the same file as the default dictionary of Stata's pyconvertu 1.4.4
+# and cconv 1.1.4; Kosovo has no numeric code (an empty isoN). The regular
 # expressions recognize the codes and the English and French names (fields);
 # the Czech, Russian and Chinese names are output fields only
 fields  <- c("iso2", "iso3", "isoN", "name_en", "name_fr")
@@ -111,8 +111,9 @@ test_that("unmatched input is returned unchanged", {
 test_that("matching is case-insensitive and Unicode-aware", {
   expect_identical(cconv(to = "iso3", text = c("czechia", "CZECHIA", "cze",
                                                "Cz")), rep("CZE", 4L))
-  expect_identical(cconv(to = "iso3", text = c("\u00c9TATS-UNIS D'AM\u00c9RIQUE",
-                                               "\u00e9tats-unis")),
+  expect_identical(cconv(to = "iso3",
+                         text = c("\u00c9TATS-UNIS D'AM\u00c9RIQUE",
+                                  "\u00e9tats-unis")),
                    c("USA", "USA"))
   # \W is not an accented letter: "...éargentin" is not Argentina
   expect_identical(cconv(to = "iso3", text = "R\u00e9publique argentine"),
@@ -139,7 +140,8 @@ test_that("custom data and the JSON writer", {
   expect_identical(cconv(json_file = out, to = "code",
                          text = c("a foo b", ' "q" ', "food")),
                    c("F", "F", "food"))
-  expect_true(grepl('"none": null', paste(readLines(out, warn = FALSE), collapse = "\n"),
+  expect_true(grepl('"none": null', paste(readLines(out, warn = FALSE),
+                                          collapse = "\n"),
                     fixed = TRUE))
   expect_identical(cconv(json_file = out, to = "none", text = "foo"), "foo")
   expect_identical(cconv(data = small, to = "code", text = "foo"), "F")

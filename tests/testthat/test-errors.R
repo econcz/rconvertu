@@ -146,7 +146,7 @@ test_that("a null, NA, or empty regex is skipped, never matched broadly", {
   unlink(f)
 })
 
-test_that("classification files: not found, unreadable, invalid, not an array", {
+test_that("files: missing, unreadable, invalid, not an array", {
   expect_silent(expect_error(
     cconv(json_file = "/nonexistent/x.json", to = "iso3", text = "CZ"),
     "Classification file not found: /nonexistent/x.json", fixed = TRUE,

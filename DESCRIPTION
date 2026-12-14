@@ -1,6 +1,6 @@
 Package: rconvertu
 Title: From/to Classification Converter
-Version: 1.2.0
+Version: 1.2.2
 Authors@R: c(
         person("Ilya", "Bolotov", email = "ilya.bolotov@vse.cz",
                         role = c("aut", "cre"),
