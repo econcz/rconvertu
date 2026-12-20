@@ -1,3 +1,23 @@
+# rconvertu 1.2.4
+
+* Six long country names used by the International Monetary Fund now get
+  their own codes: `Mauritania, Islamic Republic of` gives `MRT` (before:
+  `AUS`), `Palau, Republic of` gives `PLW` (before: `AUS`), `Nauru, Republic
+  of` gives `NRU` (before: `AUS`), `Equatorial Guinea, Republic of` gives
+  `GNQ` (before: `GNB`), `Liechtenstein, Principality of` gives `LIE`
+  (before: `LTU`), and `Aruba, Kingdom of the Netherlands` gives `ABW`
+  (before: `NLD`).
+* The regional aggregate `Sub-Saharan Africa (excluding high income)` is
+  returned unchanged instead of giving `ESH`.
+* The regular expressions of Australia, Guinea-Bissau, Lithuania, the
+  Netherlands, the United Kingdom, and Western Sahara are narrower; the
+  other 244, and all codes and names, are the same. Every code and every
+  English and French name still gives its own record, and the Czech name
+  `Západní Sahara` is now recognized as well. Common spellings in other
+  languages, e.g., `Litauen`, `Austràlia`, or `Sahara Zachodnia`, are still
+  recognized; only a few rare ones that matched by chance, e.g.,
+  `Lithwania`, are returned unchanged.
+
 # rconvertu 1.2.2
 
 * Preserve noncharacters when copying text for comparisons. Count zero

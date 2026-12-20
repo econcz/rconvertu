@@ -89,15 +89,15 @@
 #' variants such as \emph{Ivory Coast}, \emph{Burma}, or \emph{Holland}) and
 #' the three codes. The Czech, Russian, and Chinese names are output fields:
 #' a Russian or Chinese name is returned unchanged, and a Czech name is
-#' matched only where a pattern also matches its spelling (141 of 250, each
+#' matched only where a pattern also matches its spelling (142 of 250, each
 #' to its own record, e.g., \emph{Japonsko} through the pattern for
 #' \emph{Japon}). The metadata describe the fields, and the seven sources are
 #' returned by \code{info = TRUE}.
 #'
-#' Version 1.2.2 of \pkg{rconvertu} corresponds to version 1.2.2 of the
-#' Python package \pkg{pyconvertu}, version 1.0.2 of the Julia package
-#' \pkg{ConvertU.jl}, version 1.1.2 of the MATLAB package \pkg{mconvertu},
-#' and Stata's \code{pyconvertu} 1.4.4 and \code{cconv} 1.1.4: all six share
+#' Version 1.2.4 of \pkg{rconvertu} corresponds to version 1.2.4 of the
+#' Python package \pkg{pyconvertu}, version 1.0.4 of the Julia package
+#' \pkg{ConvertU.jl}, version 1.1.4 of the MATLAB package \pkg{mconvertu},
+#' and Stata's \code{pyconvertu} 1.4.6 and \code{cconv} 1.1.6: all six share
 #' the bundled classification and give the same results on its codes and
 #' English and French names.
 #'

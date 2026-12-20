@@ -1,8 +1,8 @@
 # tests/testthat/test-convert.R
 # The bundled classification: the ISO 3166-1 list (alpha-2, alpha-3 and
 # three-digit numeric codes, names in Russian, Czech, Chinese, English and
-# French), the same file as the default dictionary of Stata's pyconvertu 1.4.4
-# and cconv 1.1.4; Kosovo has no numeric code (an empty isoN). The regular
+# French), the same file as the default dictionary of Stata's pyconvertu 1.4.6
+# and cconv 1.1.6; Kosovo has no numeric code (an empty isoN). The regular
 # expressions recognize the codes and the English and French names (fields);
 # the Czech, Russian and Chinese names are output fields only
 fields  <- c("iso2", "iso3", "isoN", "name_en", "name_fr")
@@ -67,7 +67,7 @@ test_that("Czech, Russian and Chinese names are output fields", {
   x   <- vapply(records, `[[`, "", "name_cs")         # only where a pattern
   out <- cconv(to = "iso3", text = x)                 # also matches them
   hit <- out != x
-  expect_identical(sum(hit), 141L)
+  expect_identical(sum(hit), 142L)
   expect_identical(out[hit], vapply(records, `[[`, "", "iso3")[hit])
   afg <- records[[which(vapply(records, `[[`, "", "iso3") == "AFG")]]
   expect_identical(cconv(to = "name_ru", text = " Afghanistan "), afg$name_ru)

@@ -344,3 +344,45 @@ test_that("a mixed-scope reference measures the consumed capture", {
                            to = "out", data = d), c("SECOND", "FIRST"))
   }
 })
+
+test_that("long country names get their own codes", {
+  text <- c("Mauritania, Islamic Republic of",
+            "Palau, Republic of",
+            "Nauru, Republic of",
+            "Equatorial Guinea, Republic of",
+            "Liechtenstein, Principality of",
+            "Aruba, Kingdom of the Netherlands",
+            "Sub-Saharan Africa (excluding high income)",
+            "Western Sahara",
+            "Z\u00e1padn\u00ed Sahara",
+            "Litva",
+            "Austr\u00e1lie",
+            "Utd. Kingdom",
+            "Guinea Bissau",
+            "Kingdom of the Netherlands",
+            "Saudi Arabia, Kingdom of",
+            "Litauen",
+            "Austr\u00e0lia",
+            "Sahara Zachodnia",
+            "Ukingo wa Magharibi na Ukanda wa Gaza wa Palestina")
+  code <- c("MRT",
+            "PLW",
+            "NRU",
+            "GNQ",
+            "LIE",
+            "ABW",
+            "Sub-Saharan Africa (excluding high income)",
+            "ESH",
+            "ESH",
+            "LTU",
+            "AUS",
+            "GBR",
+            "GNB",
+            "NLD",
+            "SAU",
+            "LTU",
+            "AUS",
+            "ESH",
+            "PSE")
+  expect_identical(cconv(to = "iso3", text = text), code)
+})
