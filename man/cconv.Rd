@@ -101,9 +101,9 @@ Invalid arguments and unusable files signal a \code{convertuError} (see
 }
 \description{
 Converts text into a target classification with a JSON mapping of regular
-expressions: e.g., country names in English or French and ISO 3166-1
-alpha-2, alpha-3, or numeric codes into any of these or into the names in
-Czech, Russian, or Chinese. \code{cconv()} can also return the metadata
+expressions: e.g., country names in English, French, Spanish, Russian,
+Czech, Arabic, or Chinese and ISO 3166-1 alpha-2, alpha-3, or numeric
+codes into one another. \code{cconv()} can also return the metadata
 and the records of a classification and write a classification of your
 own to a JSON file. \code{convertu()} is an alias of \code{cconv()}.
 
@@ -126,8 +126,8 @@ matches wins, and an input that matches nothing is returned unchanged.
     \code{\\N{NAME}} are translated to \code{\\x{HHHH}}, and a pattern
     that PCRE cannot compile (or with a name it does not know) is
     skipped, as are a \code{null} or \code{NA} pattern and elements that
-    are not named lists. The others are matched by
-    \code{grepl(perl = TRUE, ignore.case = TRUE)} with the prefix
+    are not named lists. The others are always matched by PCRE,
+    \code{grepl(perl = TRUE, ignore.case = TRUE)}, with the prefix
     \code{(*UTF)(*UCP)} for UTF-8 and Unicode character properties.
     Without a multiline flag, \code{^} and \code{$} anchor the whole
     input. As in Python,
@@ -152,8 +152,8 @@ Three properties matter most in practice:
   \item \strong{The order of the records matters.} The first matching
     record wins, so a broad pattern placed early takes the inputs of the
     records after it. In the bundled classification, every code and
-    English or French name matches exactly one record, also decomposed
-    and padded.
+    every name in the seven languages matches exactly one record, also
+    decomposed and padded.
   \item \strong{Unmatched text passes through.} The output can mix
     converted values and unconverted inputs; compare it with the values
     of the field (e.g., from \code{dump = TRUE}) to find the inputs that
@@ -172,33 +172,33 @@ classification of the Python, Julia, MATLAB, and Stata versions. Its
 fields are:
 \itemize{
   \item \code{iso2}, \code{iso3}: alpha-2 and alpha-3 codes, e.g.,
-    \code{"AF"} and \code{"AFG"} (recognized as input);
+    \code{"AF"} and \code{"AFG"};
   \item \code{isoN}: numeric code, three digits as text, e.g.,
-    \code{"004"}, empty for Kosovo (recognized as input);
-  \item \code{name_en}, \code{name_fr}: English and French short names,
-    e.g., \code{"Afghanistan"} and \code{"Afghanistan (l')"} (recognized
-    as input);
-  \item \code{name_cs}: Czech short name, e.g., \code{"Afghánistán"}
-    (recognized only where a pattern also matches the Czech spelling);
-  \item \code{name_ru}, \code{name_zh}: Russian and Chinese short names
-    (output only). For example, \code{cconv(to = "name_zh", text = "AF")}
+    \code{"004"}, empty for Kosovo;
+  \item \code{name_en}, \code{name_fr}, \code{name_es}: English, French,
+    and Spanish short names, e.g., \code{"Afghanistan"},
+    \code{"Afghanistan (l')"}, and \code{"Afganistán"};
+  \item \code{name_ru}, \code{name_cs}: Russian and Czech short names,
+    e.g., \code{"Afghánistán"};
+  \item \code{name_ar}, \code{name_zh}: Arabic and Chinese short names.
+    For example, \code{cconv(to = "name_zh", text = "AF")}
     returns the Chinese name of Afghanistan\ifelse{latex}{.}{, \code{"阿富汗"}.}
 }
-The regular expressions take the English and French names (with common
-variants such as \emph{Ivory Coast}, \emph{Burma}, or \emph{Holland}) and
-the three codes. The Czech, Russian, and Chinese names are output fields:
-a Russian or Chinese name is returned unchanged, and a Czech name is
-matched only where a pattern also matches its spelling (142 of 250, each
-to its own record, e.g., \emph{Japonsko} through the pattern for
-\emph{Japon}). The metadata describe the fields, and the seven sources are
-returned by \code{info = TRUE}.
+The regular expressions take the three codes and the names in all seven
+languages (with common variants such as \emph{Ivory Coast} or
+\emph{Burma}); the four sources are returned by \code{info = TRUE}. Five
+ancillary classifications are in the same folder: languages
+(\code{iso0639-2_all.json}), currencies (\code{iso4217-2026_all.json}),
+and country groups (\code{isogroups-un_m49.json},
+\code{isogroups-imf_weo.json}, \code{isogroups-eu_ea.json}); read one
+with \code{json_file = system.file("extdata", <name>, package = ...)}.
 
-Version 1.2.4 of \pkg{rconvertu} corresponds to version 1.2.4 of the
-Python package \pkg{pyconvertu}, version 1.0.4 of the Julia package
-\pkg{ConvertU.jl}, version 1.1.4 of the MATLAB package \pkg{mconvertu},
-and Stata's \code{pyconvertu} 1.4.6 and \code{cconv} 1.1.6: all six share
-the bundled classification and give the same results on its codes and
-English and French names.
+Version 1.3.0 of \pkg{rconvertu} corresponds to version 1.3.0 of the
+Python package \pkg{pyconvertu}, version 1.1.0 of the Julia package
+\pkg{ConvertU.jl}, version 1.2.0 of the MATLAB package \pkg{mconvertu},
+and Stata's \code{pyconvertu} 1.5.0 and \code{cconv} 1.2.0: all six share
+the bundled classifications and give the same results on their codes and
+names in seven languages.
 }
 \section{The classification format}{
 
@@ -229,18 +229,18 @@ list(
     \code{metadata}, and \code{sources} is accepted too; its records
     cannot have a \code{metadata} or \code{sources} key, which would
     make them such entries in the layout of a file.
-  \item \strong{Portable patterns.} For a file that works as alike as
-    possible in all versions, write word boundaries as
-    \code{(.*\\W)?x(\\W.*)?} rather than \code{\\b}, and accented letters
-    as \code{\\xe9} escapes rather than \code{\\u00e9} (PCRE has no
-    \code{\\u}) or a literal \code{é}, as in the bundled file; a named
-    character such as \code{\\N{LATIN SMALL LETTER E WITH ACUTE}} works
-    in every version for Latin, Greek, and Cyrillic letters and for
-    punctuation, currency, and letterlike symbols. Even this subset leaves
-    differences: Unicode versions can differ on newly assigned letters
-    and the engines disagree on special case folds (ICU matches \code{ß}
-    with \code{ss}), so test unusual input in each version you use. Write
-    \code{[iIİı]} to match all four forms even in versions where a
+  \item \strong{Portable patterns.} For a file that works alike in all
+    versions, write the characters themselves (a literal \code{é})
+    rather than \code{\\xe9}, \code{\\u00e9}, or \code{\\N{...}} escapes
+    (PCRE has no \code{\\u}), \code{[0-9]} rather than \code{\\d}, and a
+    written-out class rather than \code{\\W} or \code{\\b}, as in the
+    bundled files. Look-aheads such as \code{(?!...)} need no setting:
+    \code{perl = TRUE} is always passed (PCRE2 in current versions of
+    R). Bundled patterns stay within 2,045 bytes. Even this subset leaves
+    differences: Unicode versions can differ on new letters and the engines
+    on special case folds (ICU matches \code{ß} with \code{ss} and the
+    ligature U+FB06 with \code{st}), so test unusual input in each version.
+    Write \code{[iIİı]} to match all four forms even in versions where a
     case-insensitive \code{i} matches only the two ASCII letters.
 }
 A classification file must be UTF-8; \code{NaN} and \code{Infinity},
@@ -250,7 +250,7 @@ repeated in a record keeps its last value, as in the other versions.
 \code{json.dump(..., ensure_ascii=False, indent=2)} does (UTF-8, no
 final newline, \code{NULL} and \code{NA} as \code{null}, \code{sources}
 always an array, and \code{/} not escaped), without the elements that
-are not named lists, so the bundled file is reproduced byte for byte, and
+are not named lists, so the bundled files are reproduced byte for byte, and
 the file can be read by every version. The writer escapes quotes and
 backslashes itself, so a regular expression needs no extra escaping. A
 double is written with the fewest significant digits (15, 16, or 17) that
@@ -294,7 +294,7 @@ call:
     it.} PCRE gave up on <n> inputs before it could tell whether a
     pattern matches them, typically a long input and a pattern with
     nested repetition (e.g., \code{strrep("a", 8000)} against the
-    pattern of American Samoa in the bundled classification); the call
+    pattern \code{^(.*a.+s.moa*|.*s.moa.+a.*)$}); the call
     goes on, and such an input can still match a later record or is
     returned unchanged. Shorten the input or simplify the pattern. PCRE's
     own warnings (\emph{PCRE error ... for element ...}) are not shown.
@@ -384,9 +384,9 @@ the message and its cause and remedy.
     matched to a current country where a pattern takes them (\emph{East
     Germany} gives \code{DEU}); check historical data before converting
     it.
-  \item \strong{Output-only names.} Czech, Russian, and Chinese names are
-    not recognized as input, except Czech names that a pattern also
-    matches.
+  \item \strong{Seven languages.} Names are recognized in English, French,
+    Spanish, Russian, Czech, Arabic, and Chinese; a name in another
+    language is usually returned unchanged (\emph{Deutschland}).
   \item \strong{Normalization.} Only NFC and outer whitespace are
     normalized; inner whitespace, punctuation, and compatibility forms
     (e.g., full-width letters) are left to the patterns.
@@ -417,16 +417,16 @@ print(cconv(to = "iso3",    text = text))
 print(cconv(to = "isoN",    text = text))
 print(cconv(to = "name_en", text = text))
 
-# Czech, Russian, and Chinese names are output fields
+# the names in the seven languages are output fields
 text    <- c("Germany", "Chine", "United States of America")
 print(cconv(to = "name_cs", text = text))
 print(cconv(to = "name_ru", text = text))
 print(cconv(to = "name_zh", text = text))
-# Czech, Russian, and Chinese names as input (in Unicode escapes)
-cs      <- "N\u011bmecko"
-ru      <- "\u0413\u0435\u0440\u043c\u0430\u043d\u0438\u044f"
-zh      <- "\u5fb7\u56fd"
-print(cconv(to = "iso3", text = c(cs, ru, zh, "Japonsko")))
+# Spanish, Russian, Czech, Chinese, and Arabic names as input (escapes)
+ru      <- "\u041a\u0438\u0442\u0430\u0439"
+zh      <- "\u6cd5\u56fd"
+ar      <- "\u0645\u0635\u0631"
+print(cconv(to = "iso3", text = c("Alemania", ru, "Japonsko", zh, ar)))
 
 # accents, padding, and unmatched text: a decomposed accent with padding
 # (e + U+0301, a tab), composed and unaccented spellings, upper case, an

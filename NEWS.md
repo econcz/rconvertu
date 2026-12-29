@@ -1,3 +1,30 @@
+# rconvertu 1.3.0
+
+* The bundled classification is the updated ISO 3166-1 list with names in
+  seven languages: English, French, Spanish, Russian, Czech, Arabic, and
+  Chinese. Spanish (`name_es`) and Arabic (`name_ar`) are new fields.
+* The regular expressions recognize the names in all seven languages, not
+  only the English and French ones: `Alemania` gives `DEU`, and so do the
+  Russian, Czech, Arabic, and Chinese names of Germany. The codes are the
+  same, and every English and French name of version 1.2.4 still gives its
+  own record. The file lists four sources.
+* The patterns use one syntax for all versions: literal characters instead
+  of escapes, `[0-9]`, a written-out class instead of `\W`, and look-aheads
+  that keep names of rivers, gulfs, lakes, and cities from matching (`Niger
+  River` and `Mexico City` are returned unchanged). They give the same
+  results in Python, R, Julia, MATLAB, GNU Octave, and Stata.
+* Patterns are always matched as Perl-compatible regular expressions:
+  `perl = TRUE` (PCRE2 in current versions of R) is passed in every match,
+  as before, so look-aheads need no setting. A new test covers this.
+* Five ancillary classifications in the same format are installed in
+  `extdata`: languages (`iso0639-2_all.json`), currencies
+  (`iso4217-2026_all.json`), and the country groups of the United Nations
+  (`isogroups-un_m49.json`), the International Monetary Fund
+  (`isogroups-imf_weo.json`), and the European Union
+  (`isogroups-eu_ea.json`). Read one with `json_file =
+  system.file("extdata", "iso4217-2026_all.json", package = "rconvertu")`.
+* The functions and their arguments are unchanged.
+
 # rconvertu 1.2.4
 
 * Six long country names used by the International Monetary Fund now get

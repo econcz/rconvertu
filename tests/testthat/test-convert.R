@@ -1,22 +1,30 @@
 # tests/testthat/test-convert.R
 # The bundled classification: the ISO 3166-1 list (alpha-2, alpha-3 and
-# three-digit numeric codes, names in Russian, Czech, Chinese, English and
-# French), the same file as the default dictionary of Stata's pyconvertu 1.4.6
-# and cconv 1.1.6; Kosovo has no numeric code (an empty isoN). The regular
-# expressions recognize the codes and the English and French names (fields);
-# the Czech, Russian and Chinese names are output fields only
-fields  <- c("iso2", "iso3", "isoN", "name_en", "name_fr")
-outputs <- c(fields, "name_ru", "name_cs", "name_zh")
-keys    <- c("regex", "iso2", "iso3", "isoN", "name_ru", "name_cs", "name_zh",
-             "name_en", "name_fr")
+# three-digit numeric codes, names in English, French, Spanish, Russian, Czech,
+# Arabic and Chinese), the same file as the default dictionary of Stata's
+# pyconvertu 1.5.0 and cconv 1.2.0; Kosovo has no numeric code (an empty isoN).
+# The regular expressions recognize the codes and the names in all seven
+# languages (fields); the first five fields have Latin letters only (latin)
+fields  <- c("iso2", "iso3", "isoN", "name_en", "name_fr", "name_es",
+             "name_ru", "name_cs", "name_ar", "name_zh")
+outputs <- fields
+keys    <- c("regex", fields)
+latin   <- fields[1:5]
 records <- cconv(dump = TRUE)
 inputs  <- do.call(rbind, lapply(seq_along(records), function(k) {
   r <- records[[k]]
-  data.frame(s = unlist(r[fields]), k = k, stringsAsFactors = FALSE)
+  data.frame(s = unlist(r[fields]), k = k, f = fields,
+             stringsAsFactors = FALSE)
 }))
 inputs  <- inputs[nzchar(inputs$s), ]
-# canonical decomposition (NFD) of the precomposed letters of the names
-# (utf8::utf8_normalize() composes only): code point, base letter, mark
+# the ancillary classifications: records, fields without regex and sources
+others  <- list("iso0639-2_all"     = c(487L,  9L, 7L),
+                "iso4217-2026_all"  = c(182L, 11L, 8L),
+                "isogroups-eu_ea"   = c( 28L, 17L, 9L),
+                "isogroups-imf_weo" = c(196L, 19L, 5L),
+                "isogroups-un_m49"  = c(251L, 37L, 4L))
+# canonical decomposition (NFD) of the precomposed letters of the English and
+# French names (utf8::utf8_normalize() composes only): code point, base, mark
 nfd_map <- rbind(c(0xc5, 0x41, 0x30a), c(0xc9, 0x45, 0x301),
                  c(0xce, 0x49, 0x302), c(0xe7, 0x63, 0x327),
                  c(0xe8, 0x65, 0x300), c(0xe9, 0x65, 0x301),
@@ -40,8 +48,8 @@ test_that("bundled classification has the ISO 3166-1 records", {
   info <- cconv(info = TRUE)
   expect_identical(lapply(info, names), list("metadata", "sources"))
   expect_true(all(outputs %in% names(info[[1]]$metadata)))
-  expect_length(info[[2]]$sources, 7L)
-  expect_identical(nrow(inputs), 5L * 250L - 1L)
+  expect_length(info[[2]]$sources, 4L)
+  expect_identical(nrow(inputs), 10L * 250L - 1L)
 })
 
 test_that("every code and name matches exactly one entry", {
@@ -59,30 +67,89 @@ test_that("codes and names convert to their own entry", {
   }
 })
 
-test_that("Czech, Russian and Chinese names are output fields", {
-  for (f in c("name_ru", "name_zh")) {                # never recognized
-    x <- vapply(records, `[[`, "", f)
-    expect_identical(cconv(to = "iso3", text = x), x)
+test_that("names in all seven languages are recognized", {
+  iso3 <- vapply(records, `[[`, "", "iso3")
+  for (f in grep("^name_", fields, value = TRUE)) {
+    expect_identical(cconv(to = "iso3", text = vapply(records, `[[`, "", f)),
+                     iso3, info = f)
   }
-  x   <- vapply(records, `[[`, "", "name_cs")         # only where a pattern
-  out <- cconv(to = "iso3", text = x)                 # also matches them
-  hit <- out != x
-  expect_identical(sum(hit), 142L)
-  expect_identical(out[hit], vapply(records, `[[`, "", "iso3")[hit])
-  afg <- records[[which(vapply(records, `[[`, "", "iso3") == "AFG")]]
+  afg <- records[[which(iso3 == "AFG")]]
   expect_identical(cconv(to = "name_ru", text = " Afghanistan "), afg$name_ru)
   expect_identical(cconv(to = "name_zh", text = "004"), afg$name_zh)
   expect_identical(cconv(to = "name_cs", text = "AF"), afg$name_cs)
+  expect_identical(cconv(to = "name_ar", text = afg$name_es), afg$name_ar)
+  # Spanish, Russian, Czech, Chinese and Arabic; German is not recognized
+  expect_identical(cconv(to = "iso3",
+                         text = c("Alemania", "\u041a\u0438\u0442\u0430\u0439",
+                                  "Japonsko", "\u6cd5\u56fd",
+                                  "\u0645\u0635\u0631", "Deutschland")),
+                   c("DEU", "CHN", "JPN", "FRA", "EGY", "Deutschland"))
+})
+
+test_that("look-aheads need no setting: PCRE is always used", {
+  expect_true(all(grepl("(?!", vapply(records, `[[`, "", "regex"),
+                        fixed = TRUE)))
+  x <- c("Niger River", "Mexico City", "Lake Chad", "Gulf of Mexico")
+  expect_identical(cconv(to = "iso3", text = c("Niger", "Mexico", x)),
+                   c("NER", "MEX", x))
+  d <- list(list(regex = "^a(?!b).*$", out = "A"),
+            list(metadata = list(out = "a letter")),
+            list(sources = "[https://example.org](Example)"))
+  expect_identical(cconv(data = d, to = "out", text = c("ac", "ab")),
+                   c("A", "ab"))
+  # the default engine of grepl() (TRE, perl = FALSE) refuses the pattern
+  expect_error(suppressWarnings(grepl(d[[1]]$regex, "ac")))
+  expect_identical(grepl(d[[1]]$regex, c("ac", "ab"), perl = TRUE),
+                   c(TRUE, FALSE))
+})
+
+test_that("ancillary classifications are installed and convert", {
+  dir <- system.file("extdata", package = "rconvertu")
+  expect_setequal(list.files(dir, pattern = "[.]json$"),
+                  c("classification.json", paste0(names(others), ".json")))
+  for (n in names(others)) {
+    path <- file.path(dir, paste0(n, ".json"))
+    r    <- cconv(json_file = path, dump = TRUE)
+    info <- cconv(json_file = path, info = TRUE)
+    f    <- setdiff(names(r[[1]]), "regex")
+    expect_identical(c(length(r), length(f), length(info[[2]]$sources)),
+                     others[[n]], info = n)
+    expect_true(all(vapply(r, function(z) identical(names(z), c("regex", f)) &&
+                             all(vapply(z, is.character, NA)), NA)), info = n)
+    expect_identical(lapply(info, names), list("metadata", "sources"))
+    expect_true(all(f %in% names(info[[1]]$metadata)), info = n)
+    g <- grep("^(iso2|iso3|isoN|name_[a-z]{2})$", f, value = TRUE)
+    x <- do.call(rbind, lapply(seq_along(r), function(k) {
+      data.frame(s = unlist(r[[k]][g]), k = k, stringsAsFactors = FALSE)
+    }))
+    x <- x[nzchar(x$s), ]
+    # the numeric code 532 of the withdrawn ANG is the code of XCG
+    x <- x[! (n == "iso4217-2026_all" & x$s == "532" &
+                vapply(r[x$k], `[[`, "", "iso3") == "ANG"), ]
+    for (to in f) {
+      expect_identical(cconv(json_file = path, to = to, text = x$s),
+                       unname(vapply(r[x$k], `[[`, "", to)),
+                       info = paste(n, to))
+    }
+    out <- tempfile(fileext = ".json")                    # the writer
+    cconv(data = jsonlite::read_json(path, simplifyVector = FALSE),
+          json_file = out)
+    expect_identical(readBin(out, "raw", file.size(out)),
+                     readBin(path, "raw", file.size(path)), info = n)
+  }
+  path <- file.path(dir, "iso4217-2026_all.json")
+  expect_identical(cconv(json_file = path, to = "iso3", text = "532"), "XCG")
 })
 
 test_that("decomposed (NFD) input is matched as NFC", {
-  d <- nfd(inputs$s)
-  expect_identical(utf8::utf8_normalize(d), inputs$s)
-  expect_true(all(utf8ToInt(paste(inputs$s, collapse = "")) < 0x80 |
-                  utf8ToInt(paste(inputs$s, collapse = "")) %in% nfd_map[, 1]))
-  expect_identical(sum(d != inputs$s), 101L)
+  lat <- inputs[inputs$f %in% latin, ]
+  d   <- nfd(lat$s)
+  expect_identical(utf8::utf8_normalize(d), lat$s)
+  expect_true(all(utf8ToInt(paste(lat$s, collapse = "")) < 0x80 |
+                  utf8ToInt(paste(lat$s, collapse = "")) %in% nfd_map[, 1]))
+  expect_identical(sum(d != lat$s), 101L)
   expect_identical(cconv(to = "iso3", text = d),
-                   vapply(records[inputs$k], `[[`, "", "iso3"))
+                   vapply(records[lat$k], `[[`, "", "iso3"))
   expect_identical(cconv(to = "iso3", text = "Re\u0301union"), "REU")
   expect_identical(cconv(to = "name_fr", text = "Co\u0302te d'Ivoire"),
                    "C\u00f4te d'Ivoire (la)")
@@ -115,7 +182,7 @@ test_that("matching is case-insensitive and Unicode-aware", {
                          text = c("\u00c9TATS-UNIS D'AM\u00c9RIQUE",
                                   "\u00e9tats-unis")),
                    c("USA", "USA"))
-  # \W is not an accented letter: "...éargentin" is not Argentina
+  # an accented letter is no word boundary: "...éargentin" is not Argentina
   expect_identical(cconv(to = "iso3", text = "R\u00e9publique argentine"),
                    "ARG")
   expect_identical(cconv(to = "iso3", text = "caf\u00e9argentin"),

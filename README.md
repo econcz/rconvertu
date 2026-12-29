@@ -1,10 +1,10 @@
 # rconvertu — From/to Classification Converter
 
-**rconvertu** converts text into a target classification with a JSON mapping of regular expressions: e.g., country names in English or French and ISO 3166-1 alpha-2, alpha-3, or numeric codes into any of these or into the names in Czech, Russian, or Chinese. It can also return the mapping and its metadata, validate a classification, and write a classification of your own to a JSON file. The package provides the functions `cconv()`, its alias `convertu()`, and `check_classification()`.
+**rconvertu** converts text into a target classification with a JSON mapping of regular expressions: e.g., country names in English, French, Spanish, Russian, Czech, Arabic, or Chinese and ISO 3166-1 alpha-2, alpha-3, or numeric codes into any of these names or codes. It can also return the mapping and its metadata, validate a classification, and write a classification of your own to a JSON file. The package provides the functions `cconv()`, its alias `convertu()`, and `check_classification()`.
 
 Every input is matched in Unicode normalization form C (NFC) and without leading or trailing whitespace; the first record whose regular expression matches wins, and an input that matches nothing is returned unchanged (see [How Matching Works](#how-matching-works) and [Limitations](#limitations)).
 
-Version 1.2.4 of rconvertu corresponds to version 1.2.4 of the Python package [pyconvertu](https://github.com/econcz/pyconvertu), version 1.0.4 of the Julia package `ConvertU.jl`, version 1.1.4 of the MATLAB package `mconvertu`, and Stata's [`pyconvertu`](https://github.com/econcz/stata-pyconvertu) 1.4.6 and [`cconv`](https://github.com/econcz/stata-cconv) 1.1.6: all six share the bundled classification and give the same results on its codes and English and French names (see [Correspondence with Other Versions](#correspondence-with-other-versions)); the [R-specific differences](#r-specific-differences) are listed below. Changes between versions are listed in [NEWS.md](NEWS.md).
+Version 1.3.0 of rconvertu corresponds to version 1.3.0 of the Python package [pyconvertu](https://github.com/econcz/pyconvertu), version 1.1.0 of the Julia package `ConvertU.jl`, version 1.2.0 of the MATLAB package `mconvertu`, and Stata's [`pyconvertu`](https://github.com/econcz/stata-pyconvertu) 1.5.0 and [`cconv`](https://github.com/econcz/stata-cconv) 1.2.0: all six share the bundled classifications and give the same results on their codes and on their names in seven languages (see [Correspondence with Other Versions](#correspondence-with-other-versions)); the [R-specific differences](#r-specific-differences) are listed below. Changes between versions are listed in [NEWS.md](NEWS.md).
 
 ## Contents
 
@@ -13,7 +13,7 @@ Version 1.2.4 of rconvertu corresponds to version 1.2.4 of the Python package [p
 - [How Matching Works](#how-matching-works): [In Plain Terms](#in-plain-terms), [The Bundled Classification](#the-bundled-classification), [The Classification Format](#the-classification-format)
 - [Examples](#examples):
   [1. Names and Codes](#1-names-and-codes-to-iso-3166-1-codes),
-  [2. Czech, Russian, and Chinese Names](#2-czech-russian-and-chinese-names),
+  [2. Names in Seven Languages](#2-names-in-seven-languages),
   [3. Accents, Padding, and Unmatched Text](#3-accents-padding-and-unmatched-text),
   [4. Metadata and Records](#4-metadata-and-records-info-and-dump),
   [5. A Classification of Your Own](#5-a-classification-of-your-own-data),
@@ -24,17 +24,17 @@ Version 1.2.4 of rconvertu corresponds to version 1.2.4 of the Python package [p
 - [Limitations](#limitations)
 - [Correspondence with Other Versions](#correspondence-with-other-versions)
 - [R-Specific Differences](#r-specific-differences)
-- [What's New in 1.2.4](#whats-new-in-124)
+- [What's New in 1.3.0](#whats-new-in-130)
 - [Citing](#citing)
 - [Acknowledgments](#acknowledgments) · [License](#license)
 
 ## Installation
 
-For version 1.2.4, run `conda install -c ilyabolotov r-rconvertu=1.2.4` or download `rconvertu_1.2.4.tar.gz` from the [GitHub release](https://github.com/econcz/rconvertu/releases/tag/v1.2.4) and run the following in the download directory. The version on CRAN may differ.
+For version 1.3.0, run `conda install -c ilyabolotov r-rconvertu=1.3.0` or download `rconvertu_1.3.0.tar.gz` from the [GitHub release](https://github.com/econcz/rconvertu/releases/tag/v1.3.0) and run the following in the download directory. The version on CRAN may differ.
 
 ```r
 install.packages(c("jsonlite", "utf8"))
-install.packages("rconvertu_1.2.4.tar.gz", repos = NULL, type = "source")
+install.packages("rconvertu_1.3.0.tar.gz", repos = NULL, type = "source")
 ```
 
 The package requires R ≥ 4.3 and imports [jsonlite](https://cran.r-project.org/package=jsonlite) and [utf8](https://cran.r-project.org/package=utf8), installed in the first step; the examples below were checked with R 4.5.3. It provides the functions `cconv()`, `convertu()`, and `check_classification()`.
@@ -79,15 +79,15 @@ When reading the output, look first at:
 `cconv()` converts each input string in four steps:
 
 1. **Clean copy.** The input is put into Unicode normalization form C (NFC, with `utf8::utf8_normalize()`) and stripped of leading and trailing whitespace: the characters Python's `str.strip()` removes (U+0009–U+000D, U+001C–U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, and U+3000). Decomposed accents (`e` followed by U+0301) and padding therefore give the same result as the composed, trimmed text.
-2. **Patterns.** Every record with a non-empty `regex` and the field `to` is checked: Python's named characters `\N{NAME}` are translated to `\x{HHHH}`, and a pattern that PCRE cannot compile (or with a name it does not know) is skipped. The others are matched with `grepl(perl = TRUE, ignore.case = TRUE)` and the prefix `(*UTF)(*UCP)` for UTF-8 and Unicode character properties. Without a multiline flag, `^` and `$` anchor the whole input. As in Python, a case-insensitive `i` matches `I`, `i`, `İ`, and `ı`. A word character (`\w`) is a letter, a number, or an underscore.
+2. **Patterns.** Every record with a non-empty `regex` and the field `to` is checked: Python's named characters `\N{NAME}` are translated to `\x{HHHH}`, and a pattern that PCRE cannot compile (or with a name it does not know) is skipped. The others are always matched as Perl-compatible regular expressions, with `grepl(perl = TRUE, ignore.case = TRUE)` (PCRE2 in current versions of R; nothing has to be switched on) and the prefix `(*UTF)(*UCP)` for UTF-8 and Unicode character properties. Without a multiline flag, `^` and `$` anchor the whole input. As in Python, a case-insensitive `i` matches `I`, `i`, `İ`, and `ı`. A word character (`\w`) is a letter, a number, or an underscore.
 3. **First match wins.** The records are tried in the order of the file; the value of the field `to` of the first record whose pattern matches (a zero-width match counts) is returned as text (the input itself if that value is `null`). An input that PCRE cannot finish matching against a pattern (*match limit exceeded*) is treated as not matching it, with one warning per call ([Warnings and Troubleshooting](#warnings-and-troubleshooting)).
 4. **Unmatched input.** An input that matches nothing is returned unchanged, not normalized or trimmed. `NA` stays `NA`, and an input that is not valid UTF-8 is never matched.
 
 Three properties matter most in practice:
 
-- **The order of the records matters.** The first matching record wins, so a broad pattern placed early takes the inputs of the records after it. In the bundled classification, every code and English or French name matches exactly one record, also decomposed and padded.
+- **The order of the records matters.** The first matching record wins, so a broad pattern placed early takes the inputs of the records after it. In the bundled classification, every code and every name in the seven languages matches exactly one record, also decomposed and padded.
 - **Unmatched text passes through.** The output can mix converted values and unconverted inputs; compare it with the values of the field (e.g., from `dump = TRUE`) to find the inputs that were not converted ([Example 3](#3-accents-padding-and-unmatched-text)).
-- **The patterns are Python `re` patterns** in every version: rconvertu and ConvertU.jl run them with PCRE, Stata's `cconv` with ICU, and mconvertu after a translation. A classification meant for all versions should use the portable subset described in [The Classification Format](#the-classification-format).
+- **The patterns are Python `re` patterns** in every version: rconvertu and ConvertU.jl run them with PCRE2 (rconvertu always sets `perl = TRUE`, so nothing has to be switched on), Stata's `cconv` with ICU, and mconvertu after a translation. A classification meant for all versions should use the portable subset described in [The Classification Format](#the-classification-format).
 
 ### The Bundled Classification
 
@@ -100,11 +100,11 @@ Three properties matter most in practice:
 | `isoN` | numeric code, three digits as text, e.g., `"004"` (empty for Kosovo) | yes |
 | `name_en` | English short name, e.g., `"Afghanistan"` | yes |
 | `name_fr` | French short name, e.g., `"Afghanistan (l')"` | yes |
-| `name_cs` | Czech short name, e.g., `"Afghánistán"` | only where a pattern also matches the Czech spelling |
-| `name_ru` | Russian short name, e.g., `"Афганистан"` | no |
-| `name_zh` | Chinese short name, e.g., `"阿富汗"` | no |
+| `name_es` | Spanish short name, e.g., `"Afganistán"` | yes |
+| `name_ru`, `name_cs` | Russian and Czech short names, e.g., `"Афганистан"` and `"Afghánistán"` | yes |
+| `name_ar`, `name_zh` | Arabic and Chinese short names, e.g., `"أفغانستان"` and `"阿富汗"` | yes |
 
-The regular expressions take the English and French names (with common variants such as *Ivory Coast*, *Burma*, or *Holland*) and the three codes. The Czech, Russian, and Chinese names are output fields: a Russian or Chinese name is returned unchanged, and a Czech name is matched only where a pattern also matches its spelling (142 of 250, each to its own record, e.g., *Japonsko* through the pattern for *Japon*). The metadata describe the fields, and the seven sources are listed by `info = TRUE` ([Example 4](#4-metadata-and-records-info-and-dump)).
+The regular expressions take the three codes and the names in all seven languages: English, French, Spanish, Russian, Czech, Arabic, and Chinese (with common variants such as *Ivory Coast*, *Burma*, or *Holland*). Every name field is thus recognized as input and available as output. The metadata describe the fields, and the four sources are listed by `info = TRUE` ([Example 4](#4-metadata-and-records-info-and-dump)). Five ancillary classifications in the same format are in the same folder and are read with `json_file`: `iso0639-2_all.json` (ISO 639 languages, 487 records), `iso4217-2026_all.json` (ISO 4217 currencies, 182), `isogroups-un_m49.json` (regions of the United Nations M49 standard, 251), `isogroups-imf_weo.json` (country groups of the International Monetary Fund, 196), and `isogroups-eu_ea.json` (European Union and euro area, 28). Their codes and their names in the seven languages are recognized in the same way; `system.file("extdata", "iso4217-2026_all.json", package = "rconvertu")` gives the path of one.
 
 ### The Classification Format
 
@@ -136,7 +136,7 @@ A classification is a JSON array of records, each with a `regex` and any other f
 
 - **Records.** Only `regex` has a meaning; the other fields are the classifications to convert into. A record without the field `to` is skipped for that conversion.
 - **Metadata and sources.** Exactly one of each; `check_classification()` checks the structure ([Example 7](#7-validating-a-classification-check_classification)).
-- **Portable patterns.** For a file that works as alike as possible in all versions, write word boundaries as `(.*\W)?x(\W.*)?` rather than `\b`, and accented letters as `\xe9` escapes rather than `\u00e9` (PCRE has no `\u`) or a literal `é`, as in the bundled file; a named character such as `\N{LATIN SMALL LETTER E WITH ACUTE}` works in every version for Latin, Greek, and Cyrillic letters and for punctuation, currency, and letterlike symbols. For older versions, use `[iIİı]` to match all four forms of `i`. Unicode versions can differ on newly assigned letters, and special case folds vary (ICU matches `ß` with `ss`). For portable patterns, use numbered groups instead of `(?P<name>...)` and literal letters instead of Python's octal escapes.
+- **Portable patterns.** For a file that works alike in all versions, write the characters themselves (a literal `é`, `č`, `я`, or `中`) rather than `\xe9`, `\u00e9`, or `\N{...}` escapes (PCRE has no `\u`), `[0-9]` rather than `\d`, and a written-out class such as `[^a-z0-9_À-ɏͰ-ӿḀ-ỿ]` rather than `\W` or `\b`, as in the bundled files; look-aheads such as `(?!...)` work in every version (in R through PCRE2, which rconvertu always uses), and the bundled patterns stay within 2,045 bytes. For older versions, use `[iIİı]` to match all four forms of `i`. Unicode versions can differ on newly assigned letters, and special case folds vary (ICU matches `ß` with `ss` and the ligature U+FB06 with `st`). For portable patterns, use numbered groups instead of `(?P<name>...)` and literal letters instead of Python's octal escapes.
 
 In R, a classification is a list of named lists, as `jsonlite::read_json(..., simplifyVector = FALSE)` reads such a file: a JSON object is a named list and an array an unnamed list; `sources` may also be a character vector or a single string ([Example 5](#5-a-classification-of-your-own-data)). As `data`, a named list with the elements `records`, `metadata`, and `sources` is accepted too and converted to the layout of a file; a record of it cannot have a `metadata` or `sources` key, which in a file would make the record such an entry.
 
@@ -144,7 +144,7 @@ A classification file must be UTF-8; `NaN` and `Infinity`, which are not JSON, a
 
 ## Examples
 
-Each example is self-contained. The examples were checked with rconvertu 1.2.4 and R 4.5.3 on macOS (Apple silicon). The original examples, with the same results, are in the READMEs of pyconvertu, ConvertU.jl, and mconvertu and, as Stata commands, in the help files of `pyconvertu` and `cconv`.
+Each example is self-contained. The examples were checked with rconvertu 1.3.0 and R 4.5.3 on macOS (Apple silicon). The original examples, with the same results, are in the READMEs of pyconvertu, ConvertU.jl, and mconvertu and, as Stata commands, in the help files of `pyconvertu` and `cconv`.
 
 ### 1. Names and Codes to ISO 3166-1 Codes
 
@@ -173,9 +173,9 @@ Output:
 
 The numeric codes are text with three digits (`"004"`, not `4`). Kosovo has no ISO 3166-1 numeric code, so its `isoN` is empty, and its English name carries the footnote mark of the metadata (`* (Footnotes)`). *Atlantis* matches no record and is returned unchanged.
 
-### 2. Czech, Russian, and Chinese Names
+### 2. Names in Seven Languages
 
-The names in Czech, Russian, and Chinese are output fields: any recognized input converts into them, but they are recognized as input only where a pattern also matches their spelling (e.g., *Japonsko* through the pattern for *Japon*).
+The names in English, French, Spanish, Russian, Czech, Arabic, and Chinese are output fields, and the regular expressions recognize all of them as input, so a name in one language converts into any other language or into a code.
 
 ```r
 library(rconvertu)
@@ -188,8 +188,8 @@ print(cconv(to = "name_cs", text = text))
 print(cconv(to = "name_ru", text = text))
 print(cconv(to = "name_zh", text = text))
 
-# Czech, Russian, and Chinese names as input
-print(cconv(to = "iso3", text = c("Německo", "Германия", "德国", "Japonsko")))
+# Spanish, Russian, Czech, Chinese, and Arabic names as input
+print(cconv(to = "iso3", text = c("Alemania", "Китай", "Japonsko", "法国", "مصر")))
 ```
 
 Output:
@@ -199,10 +199,10 @@ Output:
 [1] "Германия"                  "Китай"                    
 [3] "Соединённые Штаты Америки"
 [1] "德国"                 "中华人民共和国"       "美利坚合众国（美国）"
-[1] "Německo"  "Германия" "德国"     "JPN"     
+[1] "DEU" "CHN" "JPN" "FRA" "EGY"
 ```
 
-*Japonsko* is matched because it begins like the French *Japon*; *Německo*, *Германия*, and *德国* are returned unchanged.
+*Alemania*, *Китай*, *Japonsko*, *法国*, and *مصر* are Germany, China, Japan, France, and Egypt in Spanish, Russian, Czech, Chinese, and Arabic. A name in another language, e.g., *Deutschland*, is returned unchanged.
 
 ### 3. Accents, Padding, and Unmatched Text
 
@@ -252,20 +252,22 @@ str(afg[names(afg) != "regex"])
 Output:
 
 ```text
-[1] "* (Footnotes)" "iso2"          "iso3"          "isoN"         
-[5] "name_cs"       "name_en"       "name_fr"       "name_ru"      
-[9] "name_zh"      
-[1] 7
+ [1] "* (Footnotes)" "iso2"          "iso3"          "isoN"         
+ [5] "name_ar"       "name_cs"       "name_en"       "name_es"      
+ [9] "name_fr"       "name_ru"       "name_zh"      
+[1] 4
 [1] 250
-List of 8
+List of 10
  $ iso2   : chr "AF"
  $ iso3   : chr "AFG"
  $ isoN   : chr "004"
- $ name_ru: chr "Афганистан"
- $ name_cs: chr "Afghánistán"
- $ name_zh: chr "阿富汗"
  $ name_en: chr "Afghanistan"
  $ name_fr: chr "Afghanistan (l')"
+ $ name_es: chr "Afganistán"
+ $ name_ru: chr "Афганистан"
+ $ name_cs: chr "Afghánistán"
+ $ name_ar: chr "أفغانستان"
+ $ name_zh: chr "阿富汗"
 ```
 
 Both are lists of named lists, as `jsonlite::read_json(..., simplifyVector = FALSE)` reads the file; the fields of a record are in the order of the file.
@@ -431,7 +433,7 @@ Convert text into a target classification, or return the metadata or the records
 A classification supplied directly, in either shape that `check_classification()` accepts and checked with its rules: the layout of a classification file (an unnamed list of records, one `metadata` entry, and one `sources` entry) or a named list with the elements `records`, `metadata`, and `sources` (a single string or a character vector in `sources` becomes an unnamed list, as `info = TRUE` returns it). A record of the named list cannot have a `metadata` or `sources` key, and elements that are not named lists (e.g., a string, a number, or `NULL`) are ignored. Without `json_file`, it is used for the conversion; with `json_file`, it is written to that file in the layout of a classification file, without the elements that are not named lists, and the file name is returned invisibly. Complex numbers and `NaN`, `Inf`, and `-Inf`, which are not JSON, cannot be written (`NA` is written as `null`); a failed write leaves an existing file unchanged ([The Classification Format](#the-classification-format)).
 
 `json_file` : *character*, default = *NULL*<br>
-Path of a classification JSON file (a leading `~` is the home folder); the bundled `classification.json` if `NULL`. Read when `data` is not supplied (a file that contains `NaN`, `Infinity`, or `-Infinity`, which are not JSON, is refused).
+Path of a classification JSON file (a leading `~` is the home folder); the bundled `classification.json` if `NULL` (five ancillary classifications are in the same folder, see [The Bundled Classification](#the-bundled-classification)). Read when `data` is not supplied (a file that contains `NaN`, `Infinity`, or `-Infinity`, which are not JSON, is refused).
 
 `info` : *logical*, default = *FALSE*<br>
 Return the `metadata` and `sources` entries. No conversion. `TRUE`, `FALSE`, `1`, and `0` are accepted.
@@ -478,7 +480,7 @@ An input that matches nothing is not an error and is returned unchanged, and a r
 
 | Message | Cause and remedy |
 |---|---|
-| PCRE could not finish matching *n* input(s) against a pattern (match limit exceeded); they were treated as not matching it. | PCRE gave up on *n* inputs before it could tell whether a pattern matches them, typically a long input and a pattern with nested repetition (e.g., `strrep("a", 8000)` against the pattern of American Samoa in the bundled classification). The call goes on: such an input can still match a later record or is returned unchanged. The warning is given at most once per call; shorten the input or simplify the pattern. |
+| PCRE could not finish matching *n* input(s) against a pattern (match limit exceeded); they were treated as not matching it. | PCRE gave up on *n* inputs before it could tell whether a pattern matches them, typically a long input and a pattern with nested repetition (e.g., `strrep("a", 8000)` against `^(.*a.+s.moa*)$`). The call goes on: such an input can still match a later record or is returned unchanged. The warning is given at most once per call; shorten the input or simplify the pattern. |
 
 ### Errors (`convertuError`)
 
@@ -501,13 +503,13 @@ An input that matches nothing is not an error and is returned unchanged, and a r
 
 - **Patterns, not a dictionary.** The conversion is as good as the regular expressions: a misspelling or a variant they do not cover is returned unchanged, and an ambiguous name goes to the record that takes it (*Korea* gives `KOR`, *Congo* gives `COG`). There is no fuzzy matching and no transliteration (*Chekhiya* is returned unchanged).
 - **Current countries only.** The bundled classification is the current ISO 3166-1 list. Names of former countries are returned unchanged (*Czechoslovakia*, *Yugoslavia*, *USSR*) or matched to a current country where a pattern takes them (*East Germany* gives `DEU`); check historical data before converting it.
-- **Output-only names.** Czech, Russian, and Chinese names are not recognized as input, except Czech names that a pattern also matches ([Example 2](#2-czech-russian-and-chinese-names)).
+- **Seven languages.** Names are recognized in English, French, Spanish, Russian, Czech, Arabic, and Chinese ([Example 2](#2-names-in-seven-languages)); a name in another language is returned unchanged unless a pattern takes its spelling (*Litauen* gives `LTU`, *Deutschland* is returned unchanged).
 - **Normalization.** Only NFC and outer whitespace are normalized; inner whitespace, punctuation, and compatibility forms (e.g., full-width letters) are left to the patterns.
-- **Regular-expression dialects.** The same pattern can behave differently in Python's `re`, PCRE (R, Julia), ICU (Stata's `cconv`), and MATLAB's `regexp`, e.g., `\b`, `\u` escapes, word characters, or special case folds; the portable subset of [The Classification Format](#the-classification-format) avoids most of these differences.
+- **Regular-expression dialects.** The same pattern can behave differently in Python's `re`, PCRE2 (R, Julia), ICU (Stata's `cconv`), and MATLAB's `regexp`, e.g., `\b`, `\u` escapes, word characters, or special case folds; the portable subset of [The Classification Format](#the-classification-format) avoids most of these differences.
 
 ## Correspondence with Other Versions
 
-| Feature | Python (pyconvertu 1.2.4) | R (rconvertu 1.2.4) | Julia (ConvertU.jl 1.0.4) | MATLAB (mconvertu 1.1.4) | Stata (`pyconvertu` 1.4.6 / `cconv` 1.1.6) |
+| Feature | Python (pyconvertu 1.3.0) | R (rconvertu 1.3.0) | Julia (ConvertU.jl 1.1.0) | MATLAB (mconvertu 1.2.0) | Stata (`pyconvertu` 1.5.0 / `cconv` 1.2.0) |
 |---|---|---|---|---|---|
 | convert | `cconv(to=, text=)` | `cconv(to =, text =)` | `cconv(to =, text =)` | `convertu.cconv('to', …, 'text', …)` | `pyconvertu var, to() generate()` / `replace` / `print` (`cconv` alike) |
 | metadata and sources | `info=True` | `info = TRUE` | `info = true` | `'info', true` | `__info` |
@@ -516,13 +518,13 @@ An input that matches nothing is not an error and is returned unchanged, and a r
 | write a classification | `data` + `json_file` | `data` + `json_file` | `data` + `json_file` | `'data'` + `'json_file'` | `pyconvertu __dump, to()` (from data in memory; `cconv __dump` only displays the records) |
 | validate | `check_classification()` | `check_classification()` | `check_classification()` | `convertu.check_classification()` | — |
 | errors | `ConvertUError` | `convertuError` (condition) | `ConvertUError` | `convertu:error` | Stata errors (e.g., 198, 7102) |
-| regex engine | Python `re` | PCRE (`(*UTF)(*UCP)`) | PCRE2 | MATLAB `regexp` (translated) | Python `re` / ICU |
+| regex engine | Python `re` | PCRE2 (`perl = TRUE`, always on; `(*UTF)(*UCP)`) | PCRE2 | MATLAB `regexp` (translated) | Python `re` / ICU |
 
-All versions match the NFC form of the input without outer whitespace, case-insensitively, and without a multiline flag; they take the first matching record (a zero-width match counts) and return unmatched text unchanged. They give the same results on every code and English and French name of the bundled classification, converted into each of the eight fields, in NFC, NFD, and padded form, and on unmatched text; other inputs and classifications can meet the dialect differences listed under Limitations. The currency and language classifications shipped with Stata's `pyconvertu` (`iso4217-2026_all.json` and `iso0639-2_all.json`) can be read by every version with `json_file`. The Python, R, Julia, and MATLAB versions also share the rules for `data` (those of `check_classification()`, with the same messages up to the name of the type), for files (UTF-8 only; `NaN` and `Infinity`, which are not JSON, are refused when reading and writing; a key repeated in a record keeps its last value; elements that are not objects are left out of a written file; a failed write leaves an existing file unchanged), for `to` (a non-empty string), and for missing values in `text` (kept), and their writers reproduce the bundled classification files byte for byte. In Stata, an empty string is the missing value of a string variable, and both commands leave it unchanged. They differ in how numbers are kept: pyconvertu and mconvertu return a field value as stored (a JSON number as a number), rconvertu and ConvertU.jl as text, and the writers may spell the same number differently (e.g., `1e-08` in Python, `1.0e-8` in Julia).
+All versions match the NFC form of the input without outer whitespace, case-insensitively, and without a multiline flag; they take the first matching record (a zero-width match counts) and return unmatched text unchanged. They give the same results on every code and every name in the seven languages of the bundled classification and of the five ancillary ones, converted into each of their fields, in NFC, NFD, and padded form, and on unmatched text; other inputs and classifications can meet the dialect differences listed under Limitations. The five ancillary classifications (languages, currencies, and three sets of country groups) are shipped with every version and are read with `json_file`. The Python, R, Julia, and MATLAB versions also share the rules for `data` (those of `check_classification()`, with the same messages up to the name of the type), for files (UTF-8 only; `NaN` and `Infinity`, which are not JSON, are refused when reading and writing; a key repeated in a record keeps its last value; elements that are not objects are left out of a written file; a failed write leaves an existing file unchanged), for `to` (a non-empty string), and for missing values in `text` (kept), and their writers reproduce the bundled classification files byte for byte. In Stata, an empty string is the missing value of a string variable, and both commands leave it unchanged. They differ in how numbers are kept: pyconvertu and mconvertu return a field value as stored (a JSON number as a number), rconvertu and ConvertU.jl as text, and the writers may spell the same number differently (e.g., `1e-08` in Python, `1.0e-8` in Julia).
 
 ## R-Specific Differences
 
-rconvertu 1.2.4 gives the same results as pyconvertu 1.2.4 on the bundled classification and on the examples above, and it has the same rules and messages for `data`, files, `to`, `text`, `info`, and `dump`, up to the R type words (e.g., *named list* for *dict*, *TRUE or FALSE* for *true or false*). The differences are in types and in the R idiom:
+rconvertu 1.3.0 gives the same results as pyconvertu 1.3.0 on the bundled classifications and on the examples above, and it has the same rules and messages for `data`, files, `to`, `text`, `info`, and `dump`, up to the R type words (e.g., *named list* for *dict*, *TRUE or FALSE* for *true or false*). The differences are in types and in the R idiom:
 
 - **Errors.** Invalid inputs signal a `convertuError` condition instead of raising a `ConvertUError` ([Errors](#errors-convertuerror)). The message *Invalid JSON in …: …* ends with the message of jsonlite, which shows the place of the error on the next lines.
 - **NUL.** R strings cannot hold the character NUL, so a classification file with NUL in a key or a value (escaped as `\u0000` or as a raw byte) signals *Invalid JSON in …: R strings cannot hold NUL (\u0000)*; the other versions read such a file. (Before, the string was cut at the NUL: the pattern `"^a\u0000b$"` became `"^a"` and took every input that begins with *a*.)
@@ -530,26 +532,24 @@ rconvertu 1.2.4 gives the same results as pyconvertu 1.2.4 on the bundled classi
 - **Missing values.** `NA` in `text` is kept as `NA`, as `None` in pyconvertu, `nothing` or `missing` in ConvertU.jl, and `<missing>` in mconvertu (in a string array). A logical `NA` (e.g., `text = NA`) and `NULL` in a list (a JSON `null`, as jsonlite reads it) are missing values too. An input that is not valid UTF-8 is never matched and is returned unchanged.
 - **Vectors.** R has no separate scalar type: a string is a character vector of length one and gives one. A list of single strings is accepted as `text`, and `NULL` or an empty vector gives `character(0)` (pyconvertu: `None` gives `[]`).
 - **Named lists.** A named list is a JSON object and an unnamed list a JSON array: as `data`, a named list must have the elements `records`, `metadata`, and `sources` (a JSON object in pyconvertu), and a file whose top level is read as a named list is not a classification. Keys are matched exactly: a key such as `sources_url` or `regex_old` is a field of a record, not `sources` or `regex` (R's `$` would match it partially).
-- **Writing.** `cconv(data = ..., json_file = ...)` returns the file name invisibly. The file has the same bytes as that of pyconvertu for strings, `null`, Booleans, and integers (checked for Example 6 and for the bundled classification and the currency and language classifications of Stata's `pyconvertu`, which are reproduced byte for byte); a double has the same value, but R writes an integral double without `.0` (`1` and `1e+15` for Python's `1.0` and `1000000000000000.0`; R reads `1.0` as `1`), and negative zero as `-0.0`, as Python does. `NA` is written as `null` (a missing value), while `NaN`, `Inf`, and `-Inf`, which JSON cannot hold, signal *Unable to write to …: NaN and Infinity are not valid JSON*, and a complex number (also `NA_complex_`) signals *Unable to write to …: complex numbers are not valid JSON*. A warning of R while the file is written (e.g., *problem writing to connection*, which is all R reports for a full disk) is an error. R tells a device only by its folder: a path under `/dev` (e.g., `/dev/stdout` or `/dev/null`) is written directly, while a named pipe elsewhere would be replaced by a file. On Windows, R does not follow symbolic links (`Sys.readlink()` reads none there).
-- **Regular expressions.** The patterns are run by PCRE (`grepl(perl = TRUE)`) with the prefix `(*UTF)(*UCP)`. rconvertu translates literals and character classes for the four forms of `i` and uses Python's word characters for `\w`, `\W`, `\b`, and `\B`. A combining dot left after NFC is not a word character. As in Python 3.12, `\B` never matches empty text after trimming. The case setting at the backreference determines the comparison. For example, `^(?-i:(İ))\1$` matches `İi`, whereas `^(i)(?-i:\1)$` does not match `iİ`. NFC applies only to the input: a literal `更` (U+F901) in `^(更)\1$` does not match `ſſ` (long s). The name of a capture does not change the comparison. For example, `^(?P<σ>.)(?P=σ)$` matches `iİ` but not `ſs`. At a backreference, U+0345 (a combining mark) differs from Greek iota, and the ligatures U+FB05 and U+FB06 are distinct. The Unicode version still matters: PCRE2 10.49 treats U+1C89 and U+1C8A as a case pair, while Python 3.12 does not. For an ASCII-only backreference, `\N{LATIN SMALL LETTER E WITH ACUTE}` counts as one character, just like `é`. For example, `^(\N{LATIN SMALL LETTER E WITH ACUTE})(?a:\1)$` accepts `éé` and `ÉÉ` but rejects `éÉ`. The first letter matches without regard to case; the second must repeat the exact non-ASCII letter. `^((?:é|a){1})(?a:\1)$` also accepts `aA`, since the ASCII letters are compared without regard to case. The same comparison applies to `^(é{1}?)(?a:\1)$`, `^(é{1}+)(?a:\1)$`, and `^(é{01})(?a:\1)$`. Each capture consumes exactly one letter. If the entire rule ignores case, an ASCII-only backreference can compare a capture of any length: only `A`–`Z` are converted to lowercase for that comparison. If the rule also contains a case-sensitive scope, PCRE may still fold non-ASCII letters in longer captures or in expressions not recognized as a single character. A pattern that PCRE cannot compile is skipped, as are a `null` or `NA` pattern and an empty one. PCRE accepts `\x{69}` and `(?<n>i)\k<n>`, both invalid in Python, but lacks Python's `\u` escape. For a shared file, use `\x69`, `(i)\1`, and `\xe9` for `é`.
-- **Named characters.** PCRE does not know Python's `\N{NAME}`: rconvertu translates it to `\x{HHHH}` with the table of mconvertu (`inst/extdata/unicode_names.txt`, the 1,734 names of Unicode 16.0.0 for Latin, Greek, and Cyrillic letters, punctuation, and currency and letterlike symbols), the name matched case-insensitively after trimming; `\\N{…}` is a backslash followed by the text `N{…}`. A name that is not in the table makes the pattern invalid, so it is skipped. With the translation, the currency and language classifications of Stata's `pyconvertu` convert completely, e.g., `840` to `USD`, `704` to `VND`, and `mi` to `mri` (before, these three records were skipped).
+- **Writing.** `cconv(data = ..., json_file = ...)` returns the file name invisibly. The file has the same bytes as that of pyconvertu for strings, `null`, Booleans, and integers (checked for Example 6 and for the bundled classification and the five ancillary ones, which are reproduced byte for byte); a double has the same value, but R writes an integral double without `.0` (`1` and `1e+15` for Python's `1.0` and `1000000000000000.0`; R reads `1.0` as `1`), and negative zero as `-0.0`, as Python does. `NA` is written as `null` (a missing value), while `NaN`, `Inf`, and `-Inf`, which JSON cannot hold, signal *Unable to write to …: NaN and Infinity are not valid JSON*, and a complex number (also `NA_complex_`) signals *Unable to write to …: complex numbers are not valid JSON*. A warning of R while the file is written (e.g., *problem writing to connection*, which is all R reports for a full disk) is an error. R tells a device only by its folder: a path under `/dev` (e.g., `/dev/stdout` or `/dev/null`) is written directly, while a named pipe elsewhere would be replaced by a file. On Windows, R does not follow symbolic links (`Sys.readlink()` reads none there).
+- **Regular expressions.** The patterns are always run as Perl-compatible regular expressions (`grepl(perl = TRUE)`, PCRE2 in current versions of R; there is no setting to switch on) with the prefix `(*UTF)(*UCP)`. rconvertu translates literals and character classes for the four forms of `i` and uses Python's word characters for `\w`, `\W`, `\b`, and `\B`. A combining dot left after NFC is not a word character. As in Python 3.12, `\B` never matches empty text after trimming. The case setting at the backreference determines the comparison. For example, `^(?-i:(İ))\1$` matches `İi`, whereas `^(i)(?-i:\1)$` does not match `iİ`. NFC applies only to the input: a literal `更` (U+F901) in `^(更)\1$` does not match `ſſ` (long s). The name of a capture does not change the comparison. For example, `^(?P<σ>.)(?P=σ)$` matches `iİ` but not `ſs`. At a backreference, U+0345 (a combining mark) differs from Greek iota, and the ligatures U+FB05 and U+FB06 are distinct. The Unicode version still matters: PCRE2 10.49 treats U+1C89 and U+1C8A as a case pair, while Python 3.12 does not. For an ASCII-only backreference, `\N{LATIN SMALL LETTER E WITH ACUTE}` counts as one character, just like `é`. For example, `^(\N{LATIN SMALL LETTER E WITH ACUTE})(?a:\1)$` accepts `éé` and `ÉÉ` but rejects `éÉ`. The first letter matches without regard to case; the second must repeat the exact non-ASCII letter. `^((?:é|a){1})(?a:\1)$` also accepts `aA`, since the ASCII letters are compared without regard to case. The same comparison applies to `^(é{1}?)(?a:\1)$`, `^(é{1}+)(?a:\1)$`, and `^(é{01})(?a:\1)$`. Each capture consumes exactly one letter. If the entire rule ignores case, an ASCII-only backreference can compare a capture of any length: only `A`–`Z` are converted to lowercase for that comparison. If the rule also contains a case-sensitive scope, PCRE may still fold non-ASCII letters in longer captures or in expressions not recognized as a single character. A pattern that PCRE cannot compile is skipped, as are a `null` or `NA` pattern and an empty one. PCRE accepts `\x{69}` and `(?<n>i)\k<n>`, both invalid in Python, but lacks Python's `\u` escape. For a shared file, use a literal `i`, `(i)\1`, and a literal `é`.
+- **Named characters.** PCRE does not know Python's `\N{NAME}`: rconvertu translates it to `\x{HHHH}` with the table of mconvertu (`inst/extdata/unicode_names.txt`, the 1,734 names of Unicode 16.0.0 for Latin, Greek, and Cyrillic letters, punctuation, and currency and letterlike symbols), the name matched case-insensitively after trimming; `\\N{…}` is a backslash followed by the text `N{…}`. A name that is not in the table makes the pattern invalid, so it is skipped. The bundled classifications of version 1.3.0 hold literal characters and no named ones; the translation remains for classifications of your own and for the files of earlier versions.
 - **Match limit.** PCRE stops a match that takes too many steps, e.g., a long input against a pattern with nested repetition. Such an input is treated as not matching that pattern, and one warning per call gives the number of these inputs ([Warnings and Troubleshooting](#warnings-and-troubleshooting)); Python's `re` has no such limit.
 
-## What's New in 1.2.4
+## What's New in 1.3.0
 
-Six long country names used by the International Monetary Fund now get their own codes: *Mauritania, Islamic Republic of* gives `MRT` (before: `AUS`), *Palau, Republic of* gives `PLW` (before: `AUS`), *Nauru, Republic of* gives `NRU` (before: `AUS`), *Equatorial Guinea, Republic of* gives `GNQ` (before: `GNB`), *Liechtenstein, Principality of* gives `LIE` (before: `LTU`), and *Aruba, Kingdom of the Netherlands* gives `ABW` (before: `NLD`). The regional aggregate *Sub-Saharan Africa (excluding high income)* is returned unchanged instead of giving `ESH`.
+The bundled classification is the updated ISO 3166-1 list with names in seven languages: English, French, Spanish, Russian, Czech, Arabic, and Chinese. Spanish (`name_es`) and Arabic (`name_ar`) are new fields, and the regular expressions now recognize the names in all seven languages, not only the English and French ones: *Alemania*, *Германия*, *Německo*, *ألمانيا*, and *德国* all give `DEU`. The codes are the same, and every English and French name of version 1.2.4 still gives its own record. Some names follow the current sources (e.g., *Česko* is the Czech name of Czechia), and the file lists four sources.
 
-The regular expressions of Australia, Guinea-Bissau, Lithuania, the Netherlands, the United Kingdom, and Western Sahara are narrower; the other 244, and all codes and names, are the same. Every code and every English and French name still gives its own record, and the Czech name *Západní Sahara* is now recognized as well. Common spellings in other languages, e.g., *Litauen*, *Austràlia*, or *Sahara Zachodnia*, are still recognized; only a few rare ones that matched by chance, e.g., *Lithwania*, are returned unchanged.
+The patterns use one syntax for all versions: literal characters instead of escapes, `[0-9]`, a written-out class instead of `\W`, and look-aheads that keep names of rivers, gulfs, lakes, and cities from matching (*Niger River* and *Mexico City* are returned unchanged). They give the same results in Python's `re`, in PCRE2 (R, where `perl = TRUE` is always on, and Julia), in MATLAB and GNU Octave, and in Stata. Five ancillary classifications in the same format are shipped with the package: languages (ISO 639), currencies (ISO 4217), and the country groups of the United Nations (M49), the International Monetary Fund, and the European Union; read them with `json_file`. The functions and their arguments are unchanged; `perl = TRUE` was and is passed in every match, so look-aheads need no setting.
 
-### Changes in 1.2.2
+### Changes in 1.2.4 and 1.2.2
 
-Case-insensitive matching now treats `i`, `I`, `İ`, and `ı` alike. For example, `Guinea-Bİssau` now gives `GNB` instead of `GIN`: the earlier rule for Guinea-Bissau matches before the one for Guinea. A combining dot left after NFC no longer counts as a word character. Unicode character names are looked up the same way in Turkish and English locales. See Example 5 for a case-sensitive exception.
+Six long country names used by the International Monetary Fund got their own codes in version 1.2.4: *Mauritania, Islamic Republic of* gives `MRT` (before: `AUS`), *Palau, Republic of* gives `PLW` (before: `AUS`), *Nauru, Republic of* gives `NRU` (before: `AUS`), *Equatorial Guinea, Republic of* gives `GNQ` (before: `GNB`), *Liechtenstein, Principality of* gives `LIE` (before: `LTU`), and *Aruba, Kingdom of the Netherlands* gives `ABW` (before: `NLD`). The regional aggregate *Sub-Saharan Africa (excluding high income)* is returned unchanged instead of giving `ESH`, and the regular expressions of Australia, Guinea-Bissau, Lithuania, the Netherlands, the United Kingdom, and Western Sahara are narrower.
 
-The same rule applies whether a string is converted alone or in a vector. In verbose mode (`(?x)`), a `#` outside a character class starts a comment unless escaped. Parentheses in that comment do not change a surrounding `(?-i:...)` group. On versions of PCRE that support `(?a:...)`, `^(?a:\w)$` matches `I` but neither `İ` nor `é`. Use `[A-Za-z0-9_]` inside a case-sensitive group if the rule must work on older engines too.
+Since version 1.2.2, case-insensitive matching treats `i`, `I`, `İ`, and `ı` alike. For example, `Guinea-Bİssau` gives `GNB` instead of `GIN`: the earlier rule for Guinea-Bissau matches before the one for Guinea. A combining dot left after NFC no longer counts as a word character. Unicode character names are looked up the same way in Turkish and English locales. See Example 5 for a case-sensitive exception. The same rule applies whether a string is converted alone or in a vector. In verbose mode (`(?x)`), a `#` outside a character class starts a comment unless escaped. Parentheses in that comment do not change a surrounding `(?-i:...)` group. On versions of PCRE that support `(?a:...)`, `^(?a:\w)$` matches `I` but neither `İ` nor `é`. Use `[A-Za-z0-9_]` inside a case-sensitive group if the rule must work on older engines too.
 
-Inline comments are ignored before interpreting flags or Unicode names. On `iİ`, `^(?#(?a:)(i)\1$` and `^(i)\1$` both match. An ASCII group restricts only its own contents: `^(?a:(i))\1$` matches the same input but `^(i)(?a:\1)$` does not.
-
-U+FFFE and U+FFFF in one string no longer interrupt the conversion of the other strings in its vector. In a rule such as `^(?-i:(.x{0}))(?a:\1)$`, `x{0}` consumes nothing. The repeated character must match under ASCII rules: `éé` matches, `éÉ` does not. This does not extend to an optional or variable-length capture in a mixed-scope rule.
+Inline comments are ignored before interpreting flags or Unicode names. On `iİ`, `^(?#(?a:)(i)\1$` and `^(i)\1$` both match. An ASCII group restricts only its own contents: `^(?a:(i))\1$` matches the same input but `^(i)(?a:\1)$` does not. U+FFFE and U+FFFF in one string no longer interrupt the conversion of the other strings in its vector. In a rule such as `^(?-i:(.x{0}))(?a:\1)$`, `x{0}` consumes nothing. The repeated character must match under ASCII rules: `éé` matches, `éÉ` does not. This does not extend to an optional or variable-length capture in a mixed-scope rule.
 
 ### Changes in 1.2.0
 
@@ -570,20 +570,20 @@ Version 1.2.0 brings `cconv()` in line with Stata's `pyconvertu` 1.4.2 and `ccon
 
 If you use rconvertu in your work, please cite the version of the package you used (`packageVersion("rconvertu")`, `citation("rconvertu")`):
 
-rconvertu, version 1.2.4: From/to Classification Converter [R package]. [https://github.com/econcz/rconvertu](https://github.com/econcz/rconvertu)
+rconvertu, version 1.3.0: From/to Classification Converter [R package]. [https://github.com/econcz/rconvertu](https://github.com/econcz/rconvertu)
 
 ```bibtex
 @manual{rconvertu,
   title   = {rconvertu: From/to Classification Converter},
   author  = {Bolotov, I.},
-  note    = {R package version 1.2.4},
+  note    = {R package version 1.3.0},
   url     = {https://github.com/econcz/rconvertu}
 }
 ```
 
 ## Acknowledgments
 
-The preparation of version 1.2.0 — code changes, tests, and documentation — was assisted by Claude (Anthropic), an AI assistant.
+The preparation of versions 1.2.0 and 1.3.0 — code changes, tests, and documentation — was assisted by Claude (Anthropic), an AI assistant.
 
 OpenAI ChatGPT assisted with testing, cross-language comparisons, and documentation for version 1.2.2.
 

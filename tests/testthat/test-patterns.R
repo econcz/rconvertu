@@ -300,9 +300,9 @@ test_that("an input that PCRE cannot finish matching does not match it", {
   skip_if_not(length(caught(grepl(paste0("(*UCP)", samoa), long, perl = TRUE,
                                   ignore.case = TRUE))$warnings) > 0L,
               "this PCRE finishes the match")
-  z <- caught(cconv(to = "iso3", text = c("AF", long)))   # bundled file
-  expect_identical(z$value, c("AFG", long))
-  expect_identical(z$warnings, msg(1L))
+  z <- caught(cconv(to = "iso3", text = c("AF", long)))   # bundled file:
+  expect_identical(z$value, c("AFG", long))               # its patterns
+  expect_identical(z$warnings, character())               # finish the match
   d <- recs(SAMOA = samoa, AGAIN = samoa, A = "^a+$")
   z <- caught(cconv(data = d, to = "out",
                     text = c(long, "x", paste0(long, "a"), "samoa")))

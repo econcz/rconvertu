@@ -1,6 +1,6 @@
 Package: rconvertu
 Title: From/to Classification Converter
-Version: 1.2.4
+Version: 1.3.0
 Authors@R: c(
         person("Ilya", "Bolotov", email = "ilya.bolotov@vse.cz",
                         role = c("aut", "cre"),
@@ -10,10 +10,10 @@ Description: Convert text into target classifications (e.g., ISO 3166-1) using a
     JSON mapping with regular expressions. Inputs are matched in Unicode
     normalization form C without outer whitespace. Provides helpers to return
     the full mapping and its metadata and to validate a classification. The
-    bundled ISO 3166-1 mapping (alpha-2, alpha-3, and numeric codes and names
-    in English, French, Czech, Russian, and Chinese; the English and French
-    names and the codes are recognized) is shared with the 'Python' package
-    'pyconvertu' and the 'Stata' commands 'pyconvertu' and 'cconv'.
+    bundled ISO 3166-1 mapping (codes and names in English, French, Spanish,
+    Russian, Czech, Arabic, and Chinese, all recognized by Perl-compatible
+    regular expressions) and five ancillary mappings are shared with the
+    'Python', 'Julia', 'MATLAB', and 'Stata' versions.
 Language: en-US
 License: MIT + file LICENSE
 Encoding: UTF-8
