@@ -30,7 +30,7 @@ Version 1.3.0 of rconvertu corresponds to version 1.3.0 of the Python package [p
 
 ## Installation
 
-For version 1.3.0, run `conda install -c ilyabolotov r-rconvertu=1.3.0` or download `rconvertu_1.3.0.tar.gz` from the [GitHub release](https://github.com/econcz/rconvertu/releases/tag/v1.3.0) and run the following in the download directory. The version on CRAN may differ.
+For version 1.3.0, run `conda install -c ilyabolotov -c conda-forge r-rconvertu=1.3.0` or download `rconvertu_1.3.0.tar.gz` from the [GitHub release](https://github.com/econcz/rconvertu/releases/tag/v1.3.0) and run the following in the download directory. The version on CRAN may differ.
 
 ```r
 install.packages(c("jsonlite", "utf8"))
